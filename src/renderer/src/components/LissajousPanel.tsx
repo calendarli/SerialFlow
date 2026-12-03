@@ -12,6 +12,7 @@ import { useXYEngine } from '../lissajous/use-xy-engine'
 import { useXYLayout } from '../lissajous/use-xy-layout'
 import type { TargetPortOption } from '../types'
 import '../assets/lissajous.css'
+import { formatDecimalValue as format } from '../plot-display'
 
 const storageKey = 'serialflow.lissajous'
 function loadSettings(): XYSettings {
@@ -47,10 +48,10 @@ function NumberInput({
   value: number
   onValueChange: (n: number) => void
 }): React.JSX.Element {
-  const [text, setText] = useState(String(value))
+  const [text, setText] = useState(format(value))
   const editing = useRef(false)
   useEffect(() => {
-    if (!editing.current) setText(String(value))
+    if (!editing.current) setText(format(value))
   }, [value])
   return (
     <input
@@ -67,7 +68,7 @@ function NumberInput({
       }}
       onBlur={() => {
         editing.current = false
-        setText(String(value))
+        setText(format(value))
       }}
     />
   )
@@ -183,7 +184,7 @@ function WaveEditor({
                   checked={locked}
                   onChange={(event) => setLocked(event.target.checked)}
                 />
-                锁定比值<span>{value.fy ? (value.fx / value.fy).toPrecision(3) : '—'} : 1</span>
+                锁定比值<span>{value.fy ? format(value.fx / value.fy) : '—'} : 1</span>
               </label>
             )}
           </div>
@@ -211,7 +212,7 @@ function WaveEditor({
                   aria-label={`${prefix}${field.label}${key}`}
                   type="number"
                   step="any"
-                  defaultValue={ranges?.[field.key]?.[key] ?? field[key]}
+                  defaultValue={format(ranges?.[field.key]?.[key] ?? field[key])}
                   onBlur={(event) => {
                     const next = {
                       min: field.min,
@@ -267,13 +268,6 @@ function Numeric({
     </label>
   )
 }
-const format = (n: number | undefined): string =>
-  n === undefined
-    ? '—'
-    : Math.abs(n) >= 100000 || (n !== 0 && Math.abs(n) < 0.0001)
-      ? n.toExponential(3)
-      : Number(n.toPrecision(6)).toString()
-
 export function LissajousPanel({
   active,
   ports,
@@ -490,11 +484,17 @@ export function LissajousPanel({
                 ['有效采样点', stats?.count.toLocaleString() ?? '0'],
                 ['平均轨迹偏差', stats?.count ? format(stats.mean) : '—'],
                 ['最大轨迹偏差', stats?.count ? format(stats.max) : '—'],
-                ['容差内占比', stats?.count ? `${(stats.within * 100).toFixed(2)}%` : '—']
+                ['容差内占比', stats?.count ? `${format(stats.within * 100)}%` : '—']
               ].map(([label, value]) => (
                 <div key={label}>
                   <span>{label}</span>
-                  <strong data-metric={label}>{value}</strong>
+                  <strong
+                    data-metric={label}
+                    className={value.length > 18 ? 'xy-long-number' : undefined}
+                    title={value}
+                  >
+                    {value}
+                  </strong>
                 </div>
               ))}
             </div>

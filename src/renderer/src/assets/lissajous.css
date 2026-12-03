@@ -211,6 +211,13 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+.xy-metrics:has(.xy-long-number) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+.xy-metrics .xy-long-number {
+  font-size: 14px;
+  line-height: 1.5;
+}
 .xy-overview table {
   width: 100%;
   border-collapse: collapse;

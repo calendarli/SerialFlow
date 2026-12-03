@@ -1,4 +1,5 @@
 import type { Overview } from './model'
+import { decimalTicks, formatDecimalValue } from '../plot-display'
 
 export type XYView = {
   reference: boolean
@@ -60,9 +61,7 @@ export function drawXY(
   ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, width, height)
-  const left = 58,
-    top = 24,
-    w = Math.max(1, width - 82),
+  const top = 24,
     h = Math.max(1, height - 68)
   let { xmin, xmax, ymin, ymax } = view.auto ? frame.referenceBounds : view
   if (view.auto && frame.overview.count) {
@@ -71,6 +70,11 @@ export function drawXY(
     ymin = Math.min(ymin, frame.overview.ymin)
     ymax = Math.max(ymax, frame.overview.ymax)
   }
+  ctx.font = '11px "Segoe UI", sans-serif'
+  const labels = [...decimalTicks(xmin, xmax), ...decimalTicks(ymin, ymax)].map(formatDecimalValue)
+  const labelWidth = Math.max(0, ...labels.map((label) => ctx.measureText(label).width))
+  const left = Math.min(width * 0.4, Math.max(58, labelWidth + 14))
+  const w = Math.max(1, width - left - 24)
   const cx = (xmin + xmax) / 2,
     cy = (ymin + ymax) / 2
   let rx = (Math.max(1e-9, (xmax - xmin) / 2) * (view.auto ? 1.15 : 1)) / view.zoom
@@ -88,23 +92,35 @@ export function drawXY(
     sy = h / (ymax - ymin)
   const px = (x: number): number => left + (x - xmin) * sx
   const py = (y: number): number => top + h - (y - ymin) * sy
-  ctx.font = '11px "Segoe UI", sans-serif'
-  for (let i = 0; i <= 6; i++) {
-    const x = left + (i / 6) * w,
-      y = top + (i / 6) * h
+  const xTicks = decimalTicks(
+    xmin,
+    xmax,
+    Math.max(2, Math.min(6, Math.floor(w / (labelWidth + 20))))
+  )
+  const yTicks = decimalTicks(ymin, ymax)
+  for (const value of xTicks) {
+    const x = px(value)
     ctx.strokeStyle = '#e3e9f1'
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(x, top)
     ctx.lineTo(x, top + h)
+    ctx.stroke()
+    ctx.fillStyle = '#718096'
+    ctx.textAlign = 'center'
+    ctx.fillText(formatDecimalValue(value), x, top + h + 18)
+  }
+  for (const value of yTicks) {
+    const y = py(value)
+    ctx.strokeStyle = '#e3e9f1'
+    ctx.lineWidth = 1
+    ctx.beginPath()
     ctx.moveTo(left, y)
     ctx.lineTo(left + w, y)
     ctx.stroke()
     ctx.fillStyle = '#718096'
-    ctx.textAlign = 'center'
-    ctx.fillText((xmin + (i / 6) * (xmax - xmin)).toPrecision(3), x, top + h + 18)
     ctx.textAlign = 'right'
-    ctx.fillText((ymax - (i / 6) * (ymax - ymin)).toPrecision(3), left - 8, y + 4)
+    ctx.fillText(formatDecimalValue(value), left - 8, y + 4)
   }
   ctx.fillStyle = '#718096'
   ctx.textAlign = 'right'

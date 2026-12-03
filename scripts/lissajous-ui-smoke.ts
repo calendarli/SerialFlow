@@ -116,7 +116,7 @@ app.whenReady().then(async () => {
     )
     await run(`document.querySelector('[data-preset="参考-circle"]').click()`)
     await until(
-      () => run(`document.querySelector('#参考-ax').value === '1'`),
+      () => run(`Number(document.querySelector('#参考-ax').value) === 1`),
       'circle parameter preview'
     )
     await run(`document.querySelector('[data-testid=xy-apply-reference]').click()`)
@@ -142,6 +142,9 @@ app.whenReady().then(async () => {
       Number(await metric('平均轨迹偏差')) < 1e-12,
       'ideal simulation matches the analytical reference'
     )
+    assert.match(await metric('平均轨迹偏差'), /^\d+\.\d{4}$/)
+    assert.match(await metric('最大轨迹偏差'), /^\d+\.\d{4}$/)
+    assert.match(await metric('容差内占比'), /^\d+\.\d{4}%$/)
     await run(`window.xyDragStep=0;window.xyDragTimer=setInterval(()=>{
       const el=document.querySelector('[aria-label="模拟Y 振幅滑条"]');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(1-Math.min(++window.xyDragStep,120)/120*.4));
@@ -209,7 +212,7 @@ app.whenReady().then(async () => {
     send('0\nX=0,Y=1.1\nX=5\nX=-1.1,Y=0\n')
     await until(async () => (await count()) === 3, 'serial paired samples')
     assert(Math.abs(Number(await metric('平均轨迹偏差')) - 0.1) < 1e-10)
-    assert.equal(await metric('容差内占比'), '0.00%')
+    assert.equal(await metric('容差内占比'), '0.0000%')
     assert.equal(
       await run(`document.querySelector('.xy-canvas-wrap').clientHeight`),
       initialHeight,
@@ -228,6 +231,12 @@ app.whenReady().then(async () => {
     await until(async () => (await count()) === 100000, 'serial burst raw ring capacity')
     const serialBurstSamples = await count()
     assert(Number(await metric('平均轨迹偏差')) < 1e-12)
+    assert(
+      await run(
+        `Array.from(document.querySelectorAll('.xy-overview [data-metric],.xy-overview td,.xy-stat-foot,.xy-note')).every(el=>!/[+-]?\\d+(?:\\.\\d+)?e[+-]?\\d+/i.test(el.textContent))`
+      ),
+      'overview displays decimal deviations without scientific notation'
+    )
     await run(`document.querySelector('[data-testid=xy-run]').click()`)
     await delay(150)
     const settingsHandle = await run(
