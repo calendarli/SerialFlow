@@ -97,6 +97,7 @@ app.whenReady().then(async () => {
     const metric = (name: string) =>
       run(`document.querySelector('[data-metric="${name}"]').textContent`)
     const count = async () => Number(String(await metric('有效采样点')).replaceAll(',', ''))
+    await run(`document.querySelector('#xy-settings-tab-reference').click()`)
     // Four editable presets and phase/amplitude slider changes must not apply the reference implicitly.
     for (const preset of ['line', 'circle', 'ellipse', 'lobes']) {
       await run(`document.querySelector('[data-preset="参考-${preset}"]').click()`)
@@ -120,6 +121,13 @@ app.whenReady().then(async () => {
     )
     await run(`document.querySelector('[data-testid=xy-apply-reference]').click()`)
     await delay(250)
+    await run(`document.querySelector('#xy-settings-tab-signal').click()`)
+    assert(
+      await run(
+        `document.querySelector('#xy-settings-reference').hidden && !document.querySelector('#xy-settings-signal').hidden`
+      ),
+      'settings categories show one editor at a time'
+    )
     const initialHeight = await run(`document.querySelector('.xy-canvas-wrap').clientHeight`)
     // Sample generation is independent of rendering and reaches the full raw ring capacity.
     await run(`window.xyDelays=[]; window.xyLast=performance.now(); window.xyTimer=setInterval(()=>{const now=performance.now();window.xyDelays.push(now-window.xyLast-20);window.xyLast=now},20);
@@ -134,8 +142,18 @@ app.whenReady().then(async () => {
       Number(await metric('平均轨迹偏差')) < 1e-12,
       'ideal simulation matches the analytical reference'
     )
-    await input('#模拟-ay', 0.6)
-    await delay(350)
+    await run(`window.xyDragStep=0;window.xyDragTimer=setInterval(()=>{
+      const el=document.querySelector('[aria-label="模拟Y 振幅滑条"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(1-Math.min(++window.xyDragStep,120)/120*.4));
+      el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));
+      if(window.xyDragStep>=120)clearInterval(window.xyDragTimer);
+    },10)`)
+    await delay(700)
+    assert(
+      Number(await metric('最大轨迹偏差')) > 0.02,
+      'continuous drag reaches the Worker before the pointer stops'
+    )
+    await delay(850)
     assert.equal(
       await count(),
       100000,
@@ -208,6 +226,7 @@ app.whenReady().then(async () => {
       await delay(10)
     }
     await until(async () => (await count()) === 100000, 'serial burst raw ring capacity')
+    const serialBurstSamples = await count()
     assert(Number(await metric('平均轨迹偏差')) < 1e-12)
     await run(`document.querySelector('[data-testid=xy-run]').click()`)
     await delay(150)
@@ -290,8 +309,24 @@ app.whenReady().then(async () => {
       (await window.webContents.capturePage()).toPNG()
     )
     assert.equal(await run(`document.querySelectorAll('.xy-panel [role=alert]').length`), 0)
+    await run(
+      `document.querySelector('#xy-settings-tab-signal').click(); const el=document.querySelector('[aria-label="XY 数据源"]');el.value='simulation';el.dispatchEvent(new Event('change',{bubbles:true}))`
+    )
+    window.setSize(1600, 1000)
+    await run(`document.querySelector('.xy-body').style.setProperty('--xy-settings-width','560px')`)
+    await delay(200)
+    assert(
+      await run(
+        `(() => {const x=document.querySelector('#模拟-ax').getBoundingClientRect();const y=document.querySelector('#模拟-ay').getBoundingClientRect();return Math.abs(x.y-y.y)<2 && y.x>x.x})()`
+      ),
+      'wide settings arrange X/Y side by side'
+    )
+    fs.writeFileSync(
+      path.join(root, '.tmp/ui-smoke/lissajous-settings.png'),
+      (await window.webContents.capturePage()).toPNG()
+    )
     assert.deepEqual(errors, [])
-    const report = { ...performanceReport, serialBurstSamples: await count(), errors }
+    const report = { ...performanceReport, serialBurstSamples, errors }
     fs.writeFileSync(
       path.join(root, '.tmp/ui-smoke/lissajous-performance.json'),
       JSON.stringify(report, null, 2)

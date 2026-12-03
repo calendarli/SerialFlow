@@ -14,6 +14,40 @@ import {
 import { XYSimulator } from '../src/renderer/src/lissajous/simulator'
 
 describe('live simulation parameter edits', () => {
+  test('fast retargeting eases the first sample and converges without restarting the clock', () => {
+    const simulator = new XYSimulator(defaultWave)
+    for (let i = 0; i < 1000; i++) simulator.next(2000)
+    simulator.update({ ...defaultWave, ay: 20 })
+    const first = simulator.next(2000)
+    expect(Math.abs(first[1])).toBeLessThan(1.001)
+    for (let i = 0; i < 150; i++) simulator.next(2000)
+    simulator.update({ ...defaultWave, ay: 0.6, phase: -90 })
+    let previous = simulator.next(2000)
+    let maxStep = 0
+    for (let i = 0; i < 3000; i++) {
+      const next = simulator.next(2000)
+      maxStep = Math.max(maxStep, Math.hypot(next[0] - previous[0], next[1] - previous[1]))
+      previous = next
+    }
+    expect(maxStep).toBeLessThan(0.1)
+    expect(simulator.time).toBeGreaterThan(2)
+    expect(Math.abs(previous[1])).toBeLessThanOrEqual(0.6001)
+  })
+  test('phase wrap follows the short arc instead of sweeping through 180 degrees', () => {
+    const simulator = new XYSimulator({ ...defaultWave, fx: 0, fy: 0, phase: 179 })
+    simulator.update({ ...defaultWave, fx: 0, fy: 0, phase: -179 })
+    for (let i = 0; i < 1000; i++) {
+      expect(Math.abs(simulator.next(2000)[1])).toBeLessThan(0.018)
+    }
+  })
+  test('reversing a phase edit immediately does not accumulate a whole revolution', () => {
+    const wave = { ...defaultWave, fx: 0, fy: 0 }
+    const simulator = new XYSimulator(wave)
+    simulator.update({ ...wave, phase: -90 })
+    simulator.next(2000)
+    simulator.update(wave)
+    for (let i = 0; i < 2000; i++) expect(simulator.next(2000)[1]).toBeGreaterThan(0.99)
+  })
   test('frequency changes preserve phase and time; amplitude and phase edits transition smoothly', () => {
     const simulator = new XYSimulator(defaultWave)
     let previous = simulator.next(1000)

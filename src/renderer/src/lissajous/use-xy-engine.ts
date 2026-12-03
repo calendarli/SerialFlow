@@ -29,6 +29,8 @@ export function useXYEngine(
   const [backend, setBackend] = useState('Worker')
   const resetQueue = useRef<() => void>(() => {})
   const applied = useRef<XYSettings | null>(null)
+  const simulationTimer = useRef<number | null>(null)
+  const previewTimer = useRef<number | null>(null)
   const invalidate = useRef(true)
   useEffect(() => {
     const host = canvasRef.current
@@ -213,6 +215,10 @@ export function useXYEngine(
       offData()
       offStatus()
       worker.terminate()
+      if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current)
+      simulationTimer.current = null
+      if (previewTimer.current !== null) window.clearTimeout(previewTimer.current)
+      previewTimer.current = null
       workerRef.current = null
       host.replaceChildren()
       resetQueue.current = () => {}
@@ -223,30 +229,36 @@ export function useXYEngine(
       applied.current !== null &&
       JSON.stringify({ ...settings, simulation: null }) ===
         JSON.stringify({ ...applied.current, simulation: null })
-    const timer = window.setTimeout(
-      () => {
-        if (simulationOnly) {
+    if (simulationOnly) {
+      // Throttle the latest value rather than waiting for a continuous drag to stop.
+      if (simulationTimer.current === null)
+        simulationTimer.current = window.setTimeout(() => {
+          simulationTimer.current = null
+          const latest = inputs.current.settings
           workerRef.current?.postMessage({
             type: 'simulation',
-            wave: settings.simulation
+            wave: latest.simulation
           } satisfies XYRequest)
-          applied.current = settings
+          if (applied.current)
+            applied.current = { ...applied.current, simulation: latest.simulation }
           invalidate.current = true
-          return
-        }
-        generation.current++
-        resetQueue.current()
-        setOverview(null)
-        workerRef.current?.postMessage({
-          type: 'configure',
-          settings,
-          generation: generation.current
-        } satisfies XYRequest)
-        invalidate.current = true
-        applied.current = settings
-      },
-      simulationOnly ? 30 : 120
-    )
+        }, 16)
+      return
+    }
+    if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current)
+    simulationTimer.current = null
+    const timer = window.setTimeout(() => {
+      generation.current++
+      resetQueue.current()
+      setOverview(null)
+      workerRef.current?.postMessage({
+        type: 'configure',
+        settings,
+        generation: generation.current
+      } satisfies XYRequest)
+      invalidate.current = true
+      applied.current = settings
+    }, 120)
     return () => window.clearTimeout(timer)
   }, [settings])
   useEffect(() => {
@@ -255,11 +267,15 @@ export function useXYEngine(
     invalidate.current = true
   }, [running])
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      workerRef.current?.postMessage({ type: 'preview', wave: draft } satisfies XYRequest)
-      invalidate.current = true
-    }, 50)
-    return () => window.clearTimeout(timer)
+    if (previewTimer.current === null)
+      previewTimer.current = window.setTimeout(() => {
+        previewTimer.current = null
+        workerRef.current?.postMessage({
+          type: 'preview',
+          wave: inputs.current.draft
+        } satisfies XYRequest)
+        invalidate.current = true
+      }, 33)
   }, [draft])
   useEffect(() => {
     invalidate.current = true

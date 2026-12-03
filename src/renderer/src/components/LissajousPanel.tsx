@@ -1,14 +1,5 @@
-import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
-import {
-  Activity,
-  ChevronRight,
-  Circle,
-  Pause,
-  Play,
-  RotateCcw,
-  Settings2,
-  Trash2
-} from 'lucide-react'
+import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes } from 'react'
+import { Activity, Circle, Pause, Play, RotateCcw, Settings2, Trash2 } from 'lucide-react'
 import {
   normalizeSettings,
   normalizeWave,
@@ -107,8 +98,51 @@ function WaveEditor({
     if (locked && key === 'fy' && value.fy) update.fx = (next * value.fx) / value.fy
     onChange(normalizeWave(update))
   }
+  const fieldInput = (field: (typeof waveFields)[number]): React.JSX.Element => {
+    const stored = ranges?.[field.key]
+    const range =
+      stored &&
+      Number.isFinite(stored.min) &&
+      Number.isFinite(stored.max) &&
+      stored.min < stored.max &&
+      stored.step > 0
+        ? stored
+        : field
+    const min = Math.min(range.min, value[field.key]),
+      max = Math.max(range.max, value[field.key])
+    return (
+      <div className={`xy-wave-field ${field.key === 'phase' ? 'wide' : ''}`} key={field.key}>
+        <label htmlFor={`${prefix}-${field.key}`}>
+          {field.label}
+          <small>{field.unit}</small>
+        </label>
+        <NumberInput
+          id={`${prefix}-${field.key}`}
+          step="any"
+          value={value[field.key]}
+          onValueChange={(next) => change(field.key, next)}
+        />
+        <input
+          aria-label={`${prefix}${field.label}滑条`}
+          type="range"
+          min={min}
+          max={max}
+          step={range.step}
+          value={value[field.key]}
+          style={
+            { '--xy-fill': `${((value[field.key] - min) / (max - min)) * 100}%` } as CSSProperties
+          }
+          onChange={(event) => change(field.key, Number(event.target.value))}
+        />
+      </div>
+    )
+  }
   return (
     <div className="xy-wave-editor">
+      <div className="xy-editor-heading">
+        <span>快捷预设</span>
+        <small>选择后可自由调节</small>
+      </div>
       <div className="xy-presets" aria-label={`${prefix}预设`}>
         {(
           [
@@ -122,57 +156,42 @@ function WaveEditor({
             key={id}
             type="button"
             onClick={() => onChange(presetWave(id))}
+            aria-pressed={waveFields
+              .filter((field) => field.key !== 'duration')
+              .every((field) => value[field.key] === presetWave(id)[field.key])}
             data-preset={`${prefix}-${id}`}
           >
             {label}
           </button>
         ))}
       </div>
-      <label className="xy-check">
-        <input
-          type="checkbox"
-          checked={locked}
-          onChange={(event) => setLocked(event.target.checked)}
-        />
-        锁定频率比 <span>{(value.fx / value.fy).toPrecision(3)} : 1</span>
-      </label>
-      {waveFields
-        .filter((field) => reference || field.key !== 'duration')
-        .map((field) => {
-          const stored = ranges?.[field.key]
-          const range =
-            stored &&
-            Number.isFinite(stored.min) &&
-            Number.isFinite(stored.max) &&
-            stored.min < stored.max &&
-            stored.step > 0
-              ? stored
-              : field
-          return (
-            <div className="xy-wave-field" key={field.key}>
-              <label htmlFor={`${prefix}-${field.key}`}>
-                {field.label}
-                <small>{field.unit}</small>
+      {(
+        [
+          ['振幅', ['ax', 'ay']],
+          ['频率', ['fx', 'fy']],
+          ['相位与偏置', ['phase', 'ox', 'oy']],
+          ...(reference ? [['参考范围', ['duration']]] : [])
+        ] as [string, string[]][]
+      ).map(([title, keys]) => (
+        <section className="xy-wave-group" key={title} aria-label={`${prefix}${title}`}>
+          <div className="xy-group-heading">
+            <strong>{title}</strong>
+            {title === '频率' && (
+              <label className="xy-check">
+                <input
+                  type="checkbox"
+                  checked={locked}
+                  onChange={(event) => setLocked(event.target.checked)}
+                />
+                锁定比值<span>{value.fy ? (value.fx / value.fy).toPrecision(3) : '—'} : 1</span>
               </label>
-              <NumberInput
-                id={`${prefix}-${field.key}`}
-                type="number"
-                step="any"
-                value={value[field.key]}
-                onValueChange={(next) => change(field.key, next)}
-              />
-              <input
-                aria-label={`${prefix}${field.label}滑条`}
-                type="range"
-                min={Math.min(range.min, value[field.key])}
-                max={Math.max(range.max, value[field.key])}
-                step={range.step}
-                value={value[field.key]}
-                onChange={(event) => change(field.key, Number(event.target.value))}
-              />
-            </div>
-          )
-        })}
+            )}
+          </div>
+          <div className="xy-field-grid">
+            {waveFields.filter((field) => keys.includes(field.key)).map(fieldInput)}
+          </div>
+        </section>
+      ))}
       <details className="xy-range-settings">
         <summary>滑条范围与步长</summary>
         <div className="xy-range-heading">
@@ -270,6 +289,7 @@ export function LissajousPanel({
   const [running, setRunning] = useState(false)
   const [frozen, setFrozen] = useState(false)
   const [showSettings, setShowSettings] = useState(true)
+  const [settingsTab, setSettingsTab] = useState<'signal' | 'reference' | 'display'>('signal')
   const layout = useXYLayout()
   const [storageError, setStorageError] = useState('')
   const [referenceVersion, setReferenceVersion] = useState(1)
@@ -534,11 +554,71 @@ export function LissajousPanel({
           {...layout.separator('settings')}
         />
         <aside className="xy-settings" hidden={!showSettings} aria-label="李萨如曲线设置">
-          <details open>
-            <summary>
-              <ChevronRight size={14} />
-              数据源与采集
-            </summary>
+          <div className="xy-settings-header">
+            <strong>曲线设置</strong>
+            <span>
+              {settingsTab === 'signal'
+                ? '信号输入与采集参数'
+                : settingsTab === 'reference'
+                  ? '理想基准 · 应用后锁定'
+                  : '坐标、轨迹与外观'}
+            </span>
+            <nav
+              className="xy-settings-tabs"
+              role="tablist"
+              aria-label="曲线设置分类"
+              onKeyDown={(event) => {
+                const tabs = ['signal', 'reference', 'display'] as const
+                const index = tabs.indexOf(settingsTab)
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                event.preventDefault()
+                const next =
+                  tabs[
+                    event.key === 'Home'
+                      ? 0
+                      : event.key === 'End'
+                        ? 2
+                        : (index + (event.key === 'ArrowRight' ? 1 : 2)) % 3
+                  ]
+                setSettingsTab(next)
+                event.currentTarget
+                  .querySelector<HTMLButtonElement>(`#xy-settings-tab-${next}`)
+                  ?.focus()
+              }}
+            >
+              {(
+                [
+                  ['signal', '信号参数'],
+                  ['reference', '理想参考'],
+                  ['display', '显示设置']
+                ] as const
+              ).map(([id, title]) => (
+                <button
+                  key={id}
+                  id={`xy-settings-tab-${id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={settingsTab === id}
+                  aria-controls={`xy-settings-${id}`}
+                  tabIndex={settingsTab === id ? 0 : -1}
+                  onClick={() => setSettingsTab(id)}
+                >
+                  {title}
+                </button>
+              ))}
+            </nav>
+          </div>
+          <section
+            className="xy-settings-section"
+            id="xy-settings-signal"
+            role="tabpanel"
+            aria-labelledby="xy-settings-tab-signal"
+            hidden={settingsTab !== 'signal'}
+          >
+            <div className="xy-settings-section-title">
+              <Activity size={14} />
+              信号与采集
+            </div>
             <div className="xy-settings-content">
               <label className="xy-input-label">
                 数据源
@@ -716,11 +796,6 @@ export function LissajousPanel({
                     value={settings.simulation}
                     onChange={(simulation) => change({ simulation })}
                   />
-                  <Numeric
-                    label="模拟采样率 / Hz"
-                    value={settings.sampleRate}
-                    onChange={(sampleRate) => change({ sampleRate })}
-                  />
                   {settings.sampleRate <
                     Math.max(Math.abs(settings.simulation.fx), Math.abs(settings.simulation.fy)) *
                       20 && <p className="xy-note">每周期采样点较少，轨迹可能出现折线或混叠。</p>}
@@ -732,30 +807,48 @@ export function LissajousPanel({
                   </button>
                 </>
               )}
-              <Numeric
-                label="统计窗口 / 秒（0 = 当前缓存）"
-                value={settings.windowSeconds}
-                min={0}
-                onChange={(windowSeconds) => change({ windowSeconds })}
-              />
-              <Numeric
-                label="原始样本容量"
-                value={settings.capacity}
-                min={100}
-                max={1000000}
-                step={1000}
-                onChange={(capacity) => change({ capacity })}
-              />
+              <details className="xy-capture-settings">
+                <summary>采样与缓存</summary>
+                <div className="xy-capture-content">
+                  {settings.source === 'simulation' && (
+                    <Numeric
+                      label="模拟采样率 / Hz"
+                      value={settings.sampleRate}
+                      onChange={(sampleRate) => change({ sampleRate })}
+                    />
+                  )}
+                  <Numeric
+                    label="统计窗口 / 秒（0 = 当前缓存）"
+                    value={settings.windowSeconds}
+                    min={0}
+                    onChange={(windowSeconds) => change({ windowSeconds })}
+                  />
+                  <Numeric
+                    label="原始样本容量"
+                    value={settings.capacity}
+                    min={100}
+                    max={1000000}
+                    step={1000}
+                    onChange={(capacity) => change({ capacity })}
+                  />
+                </div>
+              </details>
               <p className="xy-note">
                 模拟参数连续生效，保留轨迹与统计。其他采集配置改变时开启新一轮统计；冻结期间继续采集。
               </p>
             </div>
-          </details>
-          <details open>
-            <summary>
+          </section>
+          <section
+            className="xy-settings-section"
+            id="xy-settings-reference"
+            role="tabpanel"
+            aria-labelledby="xy-settings-tab-reference"
+            hidden={settingsTab !== 'reference'}
+          >
+            <div className="xy-settings-section-title">
               <Circle size={14} />
               理想参考曲线 <span className="xy-locked">已锁定 #{referenceVersion}</span>
-            </summary>
+            </div>
             <div className="xy-settings-content">
               <WaveEditor
                 prefix="参考"
@@ -794,12 +887,18 @@ export function LissajousPanel({
                 onChange={(tolerance) => change({ tolerance })}
               />
             </div>
-          </details>
-          <details>
-            <summary>
+          </section>
+          <section
+            className="xy-settings-section"
+            id="xy-settings-display"
+            role="tabpanel"
+            aria-labelledby="xy-settings-tab-display"
+            hidden={settingsTab !== 'display'}
+          >
+            <div className="xy-settings-section-title">
               <Settings2 size={14} />
               坐标与显示
-            </summary>
+            </div>
             <div className="xy-settings-content">
               {(
                 [
@@ -867,7 +966,7 @@ export function LissajousPanel({
                 </p>
               )}
             </div>
-          </details>
+          </section>
         </aside>
       </div>
       <div className="xy-status">
