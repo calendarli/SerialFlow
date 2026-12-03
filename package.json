@@ -37,7 +37,8 @@
     "test:ui:modbus": "bun scripts/run-ui-smoke.ts modbus",
     "test:ui:remote": "bun scripts/run-ui-smoke.ts remote",
     "test:ui:plot": "bun scripts/run-ui-smoke.ts plot",
-    "test:ui:plot-renderer": "bun scripts/run-ui-smoke.ts plot-renderer"
+    "test:ui:plot-renderer": "bun scripts/run-ui-smoke.ts plot-renderer",
+    "test:ui:lissajous": "bun scripts/run-ui-smoke.ts lissajous"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",

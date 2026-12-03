@@ -15,7 +15,10 @@ const moduleRequire = createRequire(path.join(root, 'package.json'))
 const Module = NodeModule as unknown as { _load: (name: string, ...args: unknown[]) => unknown }
 const load = Module._load
 Module._load = function (name, ...args) {
-  if (name === 'electron' && process.argv.includes('--modbus-only')) {
+  if (
+    name === 'electron' &&
+    (process.argv.includes('--modbus-only') || process.env.SERIALFLOW_UI_OFFSCREEN === '1')
+  ) {
     const electron = load.call(this, name, ...args) as typeof import('electron')
     return {
       ...electron,

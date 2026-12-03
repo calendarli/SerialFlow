@@ -1,0 +1,879 @@
+import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
+import {
+  Activity,
+  ChevronRight,
+  Circle,
+  Pause,
+  Play,
+  RotateCcw,
+  Settings2,
+  Trash2
+} from 'lucide-react'
+import {
+  normalizeSettings,
+  normalizeWave,
+  presetWave,
+  type Wave,
+  type XYSettings
+} from '../lissajous/model'
+import { defaultView, type XYView } from '../lissajous/render'
+import { useXYEngine } from '../lissajous/use-xy-engine'
+import { useXYLayout } from '../lissajous/use-xy-layout'
+import type { TargetPortOption } from '../types'
+import '../assets/lissajous.css'
+
+const storageKey = 'serialflow.lissajous'
+function loadSettings(): XYSettings {
+  try {
+    return normalizeSettings(JSON.parse(localStorage.getItem(storageKey) || 'null'))
+  } catch {
+    return normalizeSettings()
+  }
+}
+const waveFields: {
+  key: keyof Wave
+  label: string
+  unit: string
+  min: number
+  max: number
+  step: number
+}[] = [
+  { key: 'ax', label: 'X 振幅', unit: '', min: 0, max: 2, step: 0.01 },
+  { key: 'ay', label: 'Y 振幅', unit: '', min: 0, max: 2, step: 0.01 },
+  { key: 'fx', label: 'X 频率', unit: 'Hz', min: 0.1, max: 10, step: 0.01 },
+  { key: 'fy', label: 'Y 频率', unit: 'Hz', min: 0.1, max: 10, step: 0.01 },
+  { key: 'phase', label: 'Y 相位差', unit: '°', min: -180, max: 180, step: 0.1 },
+  { key: 'ox', label: 'X 偏置', unit: '', min: -2, max: 2, step: 0.01 },
+  { key: 'oy', label: 'Y 偏置', unit: '', min: -2, max: 2, step: 0.01 },
+  { key: 'duration', label: '参考时长', unit: 's', min: 0.1, max: 10, step: 0.01 }
+]
+type Ranges = Partial<Record<keyof Wave, { min: number; max: number; step: number }>>
+function NumberInput({
+  value,
+  onValueChange,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
+  value: number
+  onValueChange: (n: number) => void
+}): React.JSX.Element {
+  const [text, setText] = useState(String(value))
+  const editing = useRef(false)
+  useEffect(() => {
+    if (!editing.current) setText(String(value))
+  }, [value])
+  return (
+    <input
+      {...props}
+      type="number"
+      value={text}
+      onFocus={() => {
+        editing.current = true
+      }}
+      onChange={(event) => {
+        const next = event.target.value
+        setText(next)
+        if (next !== '' && Number.isFinite(Number(next))) onValueChange(Number(next))
+      }}
+      onBlur={() => {
+        editing.current = false
+        setText(String(value))
+      }}
+    />
+  )
+}
+function WaveEditor({
+  value,
+  onChange,
+  prefix,
+  reference = false
+}: {
+  value: Wave
+  onChange: (wave: Wave) => void
+  prefix: string
+  reference?: boolean
+}): React.JSX.Element {
+  const [ranges, setRanges] = useState<Ranges>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(`serialflow.xyRanges.${prefix}`) || '{}')
+    } catch {
+      return {}
+    }
+  })
+  const [locked, setLocked] = useState(false)
+  const change = (key: keyof Wave, next: number): void => {
+    if (!Number.isFinite(next)) return
+    const update = { ...value, [key]: next }
+    if (locked && key === 'fx' && value.fx) update.fy = (next * value.fy) / value.fx
+    if (locked && key === 'fy' && value.fy) update.fx = (next * value.fx) / value.fy
+    onChange(normalizeWave(update))
+  }
+  return (
+    <div className="xy-wave-editor">
+      <div className="xy-presets" aria-label={`${prefix}预设`}>
+        {(
+          [
+            ['line', '斜线'],
+            ['circle', '圆'],
+            ['ellipse', '椭圆'],
+            ['lobes', '多瓣']
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onChange(presetWave(id))}
+            data-preset={`${prefix}-${id}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <label className="xy-check">
+        <input
+          type="checkbox"
+          checked={locked}
+          onChange={(event) => setLocked(event.target.checked)}
+        />
+        锁定频率比 <span>{(value.fx / value.fy).toPrecision(3)} : 1</span>
+      </label>
+      {waveFields
+        .filter((field) => reference || field.key !== 'duration')
+        .map((field) => {
+          const stored = ranges?.[field.key]
+          const range =
+            stored &&
+            Number.isFinite(stored.min) &&
+            Number.isFinite(stored.max) &&
+            stored.min < stored.max &&
+            stored.step > 0
+              ? stored
+              : field
+          return (
+            <div className="xy-wave-field" key={field.key}>
+              <label htmlFor={`${prefix}-${field.key}`}>
+                {field.label}
+                <small>{field.unit}</small>
+              </label>
+              <NumberInput
+                id={`${prefix}-${field.key}`}
+                type="number"
+                step="any"
+                value={value[field.key]}
+                onValueChange={(next) => change(field.key, next)}
+              />
+              <input
+                aria-label={`${prefix}${field.label}滑条`}
+                type="range"
+                min={Math.min(range.min, value[field.key])}
+                max={Math.max(range.max, value[field.key])}
+                step={range.step}
+                value={value[field.key]}
+                onChange={(event) => change(field.key, Number(event.target.value))}
+              />
+            </div>
+          )
+        })}
+      <details className="xy-range-settings">
+        <summary>滑条范围与步长</summary>
+        <div className="xy-range-heading">
+          <span>参数</span>
+          <span>下限</span>
+          <span>上限</span>
+          <span>步长</span>
+        </div>
+        {waveFields
+          .filter((field) => reference || field.key !== 'duration')
+          .map((field) => (
+            <div className="xy-range-row" key={field.key}>
+              <span>{field.label}</span>
+              {(['min', 'max', 'step'] as const).map((key) => (
+                <input
+                  key={key}
+                  aria-label={`${prefix}${field.label}${key}`}
+                  type="number"
+                  step="any"
+                  defaultValue={ranges?.[field.key]?.[key] ?? field[key]}
+                  onBlur={(event) => {
+                    const next = {
+                      min: field.min,
+                      max: field.max,
+                      step: field.step,
+                      ...ranges?.[field.key],
+                      [key]: Number(event.target.value)
+                    }
+                    if (
+                      !Object.values(next).every(Number.isFinite) ||
+                      next.min >= next.max ||
+                      next.step <= 0
+                    )
+                      return
+                    const updated = { ...ranges, [field.key]: next }
+                    setRanges(updated)
+                    localStorage.setItem(`serialflow.xyRanges.${prefix}`, JSON.stringify(updated))
+                  }}
+                />
+              ))}
+            </div>
+          ))}
+      </details>
+    </div>
+  )
+}
+function Numeric({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step = 'any'
+}: {
+  label: string
+  value: number
+  onChange: (n: number) => void
+  min?: number
+  max?: number
+  step?: number | string
+}): React.JSX.Element {
+  return (
+    <label className="xy-input-label">
+      {label}
+      <NumberInput
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onValueChange={onChange}
+      />
+    </label>
+  )
+}
+const format = (n: number | undefined): string =>
+  n === undefined
+    ? '—'
+    : Math.abs(n) >= 100000 || (n !== 0 && Math.abs(n) < 0.0001)
+      ? n.toExponential(3)
+      : Number(n.toPrecision(6)).toString()
+
+export function LissajousPanel({
+  active,
+  ports,
+  openedPorts
+}: {
+  active: boolean
+  ports: TargetPortOption[]
+  openedPorts: string[]
+}): React.JSX.Element {
+  const [settings, setSettings] = useState(loadSettings)
+  const [draft, setDraft] = useState<Wave>(() => settings.reference)
+  const [view, setView] = useState<XYView>(defaultView)
+  const [running, setRunning] = useState(false)
+  const [frozen, setFrozen] = useState(false)
+  const [showSettings, setShowSettings] = useState(true)
+  const layout = useXYLayout()
+  const [storageError, setStorageError] = useState('')
+  const [referenceVersion, setReferenceVersion] = useState(1)
+  const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+  const engine = useXYEngine(settings, view, draft, active, frozen, running)
+  const change = (patch: Partial<XYSettings>): void => {
+    setFrozen(false)
+    setSettings((current) => normalizeSettings({ ...current, ...patch }))
+  }
+  const changeView = (patch: Partial<XYView>): void =>
+    setView((current) => ({ ...current, ...patch }))
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(settings))
+        setStorageError('')
+      } catch {
+        setStorageError('配置未能保存到本机，当前会话仍可使用')
+      }
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [settings])
+  const stats = engine.overview
+  const referencePending = JSON.stringify(draft) !== JSON.stringify(settings.reference)
+  const rows = [
+    [
+      'X 峰峰值',
+      Math.abs(settings.reference.ax) * 2,
+      stats?.count ? stats.xmax - stats.xmin : undefined
+    ],
+    [
+      'Y 峰峰值',
+      Math.abs(settings.reference.ay) * 2,
+      stats?.count ? stats.ymax - stats.ymin : undefined
+    ],
+    [
+      'X 中心（极值中点）',
+      settings.reference.ox,
+      stats?.count ? (stats.xmax + stats.xmin) / 2 : undefined
+    ],
+    [
+      'Y 中心（极值中点）',
+      settings.reference.oy,
+      stats?.count ? (stats.ymax + stats.ymin) / 2 : undefined
+    ]
+  ] as const
+  const minCycles = stats
+    ? stats.seconds * Math.min(Math.abs(settings.reference.fx), Math.abs(settings.reference.fy))
+    : 0
+  return (
+    <section
+      className="xy-panel"
+      id="workspace-xy"
+      role="tabpanel"
+      aria-labelledby="workspace-tab-xy"
+      aria-label="李萨如曲线工作区"
+      hidden={!active}
+    >
+      <div className="xy-toolbar">
+        <div className="xy-title">
+          <Activity size={18} />
+          <strong>李萨如曲线</strong>
+          <span className={`xy-badge ${running ? 'live' : ''}`}>
+            {frozen ? '画面已冻结' : running ? '采集中' : '待机'}
+          </span>
+        </div>
+        <div className="xy-toolbar-actions">
+          <button
+            type="button"
+            className="primary"
+            data-testid="xy-run"
+            disabled={!engine.ready}
+            onClick={() => setRunning(!running)}
+          >
+            {running ? <Pause size={14} /> : <Play size={14} />}
+            {running ? '停止采集' : '开始采集'}
+          </button>
+          <button
+            type="button"
+            data-testid="xy-freeze"
+            aria-pressed={frozen}
+            onClick={() => setFrozen(!frozen)}
+          >
+            {frozen ? '恢复显示' : '冻结显示'}
+          </button>
+          <button
+            type="button"
+            title="清空实测数据，保留参考曲线"
+            data-testid="xy-clear"
+            onClick={() => {
+              engine.clear()
+              setFrozen(false)
+            }}
+          >
+            <Trash2 size={14} />
+            清空
+          </button>
+          <button
+            type="button"
+            onClick={() => changeView({ auto: true, zoom: 1, panX: 0, panY: 0 })}
+          >
+            <RotateCcw size={14} />
+            适配
+          </button>
+          <button
+            type="button"
+            aria-pressed={showSettings}
+            onClick={() => setShowSettings(!showSettings)}
+          >
+            <Settings2 size={14} />
+            设置
+          </button>
+        </div>
+      </div>
+      {(engine.error || storageError) && (
+        <div className="xy-warning" role="alert">
+          {engine.error || storageError}
+        </div>
+      )}
+      <div
+        ref={layout.bodyRef}
+        style={layout.style}
+        className={`xy-body ${showSettings ? '' : 'settings-hidden'}`}
+      >
+        <div className="xy-main">
+          <div
+            className="xy-canvas-wrap"
+            ref={engine.canvasRef}
+            onWheel={(event) =>
+              changeView({
+                zoom: Math.max(0.05, Math.min(10000, view.zoom * Math.exp(-event.deltaY * 0.001)))
+              })
+            }
+            onPointerDown={(event) => {
+              if (event.button !== 0) return
+              event.currentTarget.setPointerCapture(event.pointerId)
+              drag.current = {
+                x: event.clientX,
+                y: event.clientY,
+                panX: view.panX,
+                panY: view.panY
+              }
+            }}
+            onPointerMove={(event) => {
+              if (!drag.current) return
+              changeView({
+                panX:
+                  drag.current.panX -
+                  (event.clientX - drag.current.x) /
+                    Math.max(1, event.currentTarget.clientWidth - 82),
+                panY:
+                  drag.current.panY +
+                  (event.clientY - drag.current.y) /
+                    Math.max(1, event.currentTarget.clientHeight - 68)
+              })
+            }}
+            onPointerUp={() => {
+              drag.current = null
+            }}
+            onPointerCancel={() => {
+              drag.current = null
+            }}
+          />
+          <div className="xy-legend">
+            <span>
+              <i style={{ borderColor: view.referenceColor, borderTopStyle: 'dashed' }} />
+              锁定参考 #{referenceVersion}
+            </span>
+            <span>
+              <i style={{ borderColor: view.color }} />
+              {settings.source === 'serial' ? '实测轨迹' : '模拟轨迹'}
+            </span>
+            <span>
+              <i style={{ borderColor: '#e35454' }} />
+              超差
+            </span>
+            {view.preview && referencePending && (
+              <span className="xy-preview-label">橙色：待应用参考</span>
+            )}
+            <small>滚轮缩放 · 拖动平移</small>
+          </div>
+          <div className="xy-resizer horizontal" {...layout.separator('overview')} />
+          <section className="xy-overview" aria-label="数据总览" data-testid="xy-overview">
+            <div className="xy-overview-title">
+              <strong>数据总览</strong>
+              <span>
+                {settings.source === 'simulation' ? '模拟数据' : settings.port || '未选择串口'} ·{' '}
+                {frozen
+                  ? '冻结区间'
+                  : settings.windowSeconds
+                    ? `最近 ${settings.windowSeconds} 秒`
+                    : '当前缓存'}{' '}
+                · 参考 #{referenceVersion}
+              </span>
+            </div>
+            <div className="xy-metrics">
+              {[
+                ['有效采样点', stats?.count.toLocaleString() ?? '0'],
+                ['平均轨迹偏差', stats?.count ? format(stats.mean) : '—'],
+                ['最大轨迹偏差', stats?.count ? format(stats.max) : '—'],
+                ['容差内占比', stats?.count ? `${(stats.within * 100).toFixed(2)}%` : '—']
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <span>{label}</span>
+                  <strong data-metric={label}>{value}</strong>
+                </div>
+              ))}
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>指标</th>
+                  <th>预设值</th>
+                  <th>{settings.source === 'simulation' ? '模拟值' : '实测值'}</th>
+                  <th>差值</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(([label, expected, actual]) => (
+                  <tr key={label}>
+                    <td>{label}</td>
+                    <td>{format(expected)}</td>
+                    <td>{format(actual)}</td>
+                    <td>
+                      {actual === undefined
+                        ? '—'
+                        : `${actual - expected > 0 ? '+' : ''}${format(actual - expected)}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="xy-stat-foot">
+              <span>
+                区间 {format(stats?.seconds)} s · 观测采样率 {format(stats?.rate)} Hz · RMS 偏差{' '}
+                {stats?.count ? format(stats.rms) : '—'}
+              </span>
+              <span>
+                无效帧 {stats?.invalid ?? 0} · 丢弃 {stats?.dropped ?? 0}{' '}
+                {settings.source === 'serial' ? '字节' : '模拟点'}
+              </span>
+            </div>
+            {stats && stats.count > 0 && minCycles < 1 && (
+              <p className="xy-note">区间可能不足一个完整周期，峰峰值与中心仅反映当前窗口。</p>
+            )}
+            {stats && stats.approximation > 0 && (
+              <p className="xy-note">
+                偏差为到参考折线的最短距离，理论离散误差上界约 {format(stats.approximation)}
+                ；参考时长定义比较范围。
+              </p>
+            )}
+            {stats && stats.dropped > 0 && (
+              <p className="xy-warning">
+                处理发生积压，已丢弃上述数据并断开轨迹；可降低输入速率或缩短参考时长。
+              </p>
+            )}
+          </section>
+        </div>
+        <div
+          className="xy-resizer vertical"
+          hidden={!showSettings}
+          {...layout.separator('settings')}
+        />
+        <aside className="xy-settings" hidden={!showSettings} aria-label="李萨如曲线设置">
+          <details open>
+            <summary>
+              <ChevronRight size={14} />
+              数据源与采集
+            </summary>
+            <div className="xy-settings-content">
+              <label className="xy-input-label">
+                数据源
+                <select
+                  aria-label="XY 数据源"
+                  value={settings.source}
+                  onChange={(event) =>
+                    change({ source: event.target.value as XYSettings['source'] })
+                  }
+                >
+                  <option value="simulation">参数模拟</option>
+                  <option value="serial">串口接收</option>
+                </select>
+              </label>
+              {settings.source === 'serial' ? (
+                <>
+                  <label className="xy-input-label">
+                    接收串口
+                    <select
+                      aria-label="XY 接收串口"
+                      value={settings.port}
+                      onChange={(event) => change({ port: event.target.value })}
+                    >
+                      <option value="">选择串口</option>
+                      {ports.map((port) => (
+                        <option key={port.path} value={port.path}>
+                          {port.name} · {port.path}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="xy-note">
+                    {openedPorts.includes(settings.port)
+                      ? '串口已打开'
+                      : '在左侧打开串口后接收；也可先开始采集等待连接。'}{' '}
+                    XY 采集独立于收发页暂停和曲线勾选。
+                  </p>
+                  <label className="xy-input-label">
+                    分帧方式
+                    <select
+                      value={settings.receive.mode}
+                      onChange={(event) =>
+                        change({
+                          receive: {
+                            ...settings.receive,
+                            mode: event.target.value as 'delimiter' | 'chunk'
+                          }
+                        })
+                      }
+                    >
+                      <option value="delimiter">文本分隔符（支持拆包、粘包）</option>
+                      <option value="chunk">接收块（每块为完整文本帧）</option>
+                    </select>
+                  </label>
+                  {settings.receive.mode === 'delimiter' && (
+                    <label className="xy-input-label">
+                      分隔符
+                      <input
+                        aria-label="XY 分隔符"
+                        value={settings.receive.delimiter}
+                        onChange={(event) =>
+                          change({
+                            receive: { ...settings.receive, delimiter: event.target.value }
+                          })
+                        }
+                      />
+                    </label>
+                  )}
+                  <div className="xy-two-columns">
+                    {(['x', 'y'] as const).map((axis) => (
+                      <label className="xy-input-label" key={axis}>
+                        {axis.toUpperCase()} 字段
+                        <input
+                          aria-label={`XY ${axis.toUpperCase()}字段`}
+                          value={settings.receive[axis]}
+                          onChange={(event) =>
+                            change({ receive: { ...settings.receive, [axis]: event.target.value } })
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <p className="xy-note">
+                    支持 X=0.3,Y=0.7；纯数值 0.3,0.7 选择 CH1 / CH2。同帧配对，缺测断线。
+                  </p>
+                  <label className="xy-input-label">
+                    时间源
+                    <select
+                      value={settings.receive.clock}
+                      onChange={(event) =>
+                        change({
+                          receive: {
+                            ...settings.receive,
+                            clock: event.target.value as 'receive' | 'period' | 'device'
+                          }
+                        })
+                      }
+                    >
+                      <option value="receive">电脑接收时间</option>
+                      <option value="period">固定采样率</option>
+                      <option value="device">设备时间字段</option>
+                    </select>
+                  </label>
+                  {settings.receive.clock === 'period' && (
+                    <Numeric
+                      label="设备采样率 / Hz"
+                      value={settings.receive.rate}
+                      onChange={(rate) => change({ receive: { ...settings.receive, rate } })}
+                    />
+                  )}
+                  {settings.receive.clock === 'device' && (
+                    <>
+                      <label className="xy-input-label">
+                        时间字段
+                        <input
+                          value={settings.receive.timeField}
+                          onChange={(event) =>
+                            change({
+                              receive: { ...settings.receive, timeField: event.target.value }
+                            })
+                          }
+                        />
+                      </label>
+                      <Numeric
+                        label="每时间单位 / 秒"
+                        value={settings.receive.timeScale}
+                        onChange={(timeScale) =>
+                          change({ receive: { ...settings.receive, timeScale } })
+                        }
+                      />
+                    </>
+                  )}
+                  <details>
+                    <summary>通道增益与偏置</summary>
+                    <div className="xy-two-columns">
+                      {(['gx', 'gy', 'bx', 'by'] as const).map((key) => (
+                        <Numeric
+                          key={key}
+                          label={{ gx: 'X 增益', gy: 'Y 增益', bx: 'X 偏置', by: 'Y 偏置' }[key]}
+                          value={settings.receive[key]}
+                          onChange={(n) => change({ receive: { ...settings.receive, [key]: n } })}
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        change({
+                          receive: {
+                            ...settings.receive,
+                            x: settings.receive.y,
+                            y: settings.receive.x,
+                            gx: settings.receive.gy,
+                            gy: settings.receive.gx,
+                            bx: settings.receive.by,
+                            by: settings.receive.bx
+                          }
+                        })
+                      }
+                    >
+                      交换 X / Y
+                    </button>
+                  </details>
+                  {stats?.latest && (
+                    <div className="xy-frame-preview">
+                      <small>最近一帧</small>
+                      <code>{stats.latest}</code>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <WaveEditor
+                    prefix="模拟"
+                    value={settings.simulation}
+                    onChange={(simulation) => change({ simulation })}
+                  />
+                  <Numeric
+                    label="模拟采样率 / Hz"
+                    value={settings.sampleRate}
+                    onChange={(sampleRate) => change({ sampleRate })}
+                  />
+                  {settings.sampleRate <
+                    Math.max(Math.abs(settings.simulation.fx), Math.abs(settings.simulation.fy)) *
+                      20 && <p className="xy-note">每周期采样点较少，轨迹可能出现折线或混叠。</p>}
+                  <button
+                    type="button"
+                    onClick={() => change({ simulation: { ...settings.reference } })}
+                  >
+                    使用锁定参考参数模拟
+                  </button>
+                </>
+              )}
+              <Numeric
+                label="统计窗口 / 秒（0 = 当前缓存）"
+                value={settings.windowSeconds}
+                min={0}
+                onChange={(windowSeconds) => change({ windowSeconds })}
+              />
+              <Numeric
+                label="原始样本容量"
+                value={settings.capacity}
+                min={100}
+                max={1000000}
+                step={1000}
+                onChange={(capacity) => change({ capacity })}
+              />
+              <p className="xy-note">
+                模拟参数连续生效，保留轨迹与统计。其他采集配置改变时开启新一轮统计；冻结期间继续采集。
+              </p>
+            </div>
+          </details>
+          <details open>
+            <summary>
+              <Circle size={14} />
+              理想参考曲线 <span className="xy-locked">已锁定 #{referenceVersion}</span>
+            </summary>
+            <div className="xy-settings-content">
+              <WaveEditor
+                prefix="参考"
+                value={draft}
+                onChange={(wave) => {
+                  setDraft(wave)
+                  changeView({ preview: true })
+                }}
+                reference
+              />
+              <label className="xy-check">
+                <input
+                  type="checkbox"
+                  checked={view.preview}
+                  onChange={(event) => changeView({ preview: event.target.checked })}
+                />
+                显示参数预览（橙色）
+              </label>
+              <button
+                type="button"
+                className="primary xy-apply"
+                data-testid="xy-apply-reference"
+                onClick={() => {
+                  change({ reference: { ...draft } })
+                  setReferenceVersion((current) => current + 1)
+                  changeView({ preview: false })
+                }}
+              >
+                应用并锁定参考 · 新一轮统计
+              </button>
+              {referencePending && <p className="xy-note">参数已修改，当前比较仍使用锁定参考。</p>}
+              <Numeric
+                label="允许轨迹偏差（坐标单位）"
+                value={settings.tolerance}
+                min={0}
+                onChange={(tolerance) => change({ tolerance })}
+              />
+            </div>
+          </details>
+          <details>
+            <summary>
+              <Settings2 size={14} />
+              坐标与显示
+            </summary>
+            <div className="xy-settings-content">
+              {(
+                [
+                  ['reference', '显示锁定参考'],
+                  ['tolerance', '显示容差带'],
+                  ['equal', 'X / Y 等比例刻度'],
+                  ['fade', '轨迹余辉'],
+                  ['points', '散点模式'],
+                  ['auto', '自动量程']
+                ] as const
+              ).map(([key, label]) => (
+                <label className="xy-check" key={key}>
+                  <input
+                    type="checkbox"
+                    checked={view[key]}
+                    onChange={(event) => changeView({ [key]: event.target.checked })}
+                  />
+                  {label}
+                </label>
+              ))}
+              {!view.auto && (
+                <div className="xy-two-columns">
+                  {(['xmin', 'xmax', 'ymin', 'ymax'] as const).map((key) => (
+                    <Numeric
+                      key={key}
+                      label={key}
+                      value={view[key]}
+                      onChange={(n) => {
+                        const next = { ...view, [key]: n }
+                        if (next.xmin < next.xmax && next.ymin < next.ymax) changeView({ [key]: n })
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+              <Numeric
+                label="线宽 / px"
+                value={view.lineWidth}
+                min={0.5}
+                max={8}
+                step={0.5}
+                onChange={(lineWidth) =>
+                  changeView({ lineWidth: Math.max(0.5, Math.min(8, lineWidth)) })
+                }
+              />
+              <label className="xy-input-label">
+                轨迹颜色
+                <input
+                  type="color"
+                  value={view.color}
+                  onChange={(event) => changeView({ color: event.target.value })}
+                />
+              </label>
+              <label className="xy-input-label">
+                参考颜色
+                <input
+                  type="color"
+                  value={view.referenceColor}
+                  onChange={(event) => changeView({ referenceColor: event.target.value })}
+                />
+              </label>
+              {!view.equal && (
+                <p className="xy-note">
+                  非等比例刻度会改变视觉形状；任意参考的容差带仅在等比例刻度下绘制。
+                </p>
+              )}
+            </div>
+          </details>
+        </aside>
+      </div>
+      <div className="xy-status">
+        <span>{engine.backend} · 画面最多 30 Hz · 总览 4 Hz · 原始样本统计</span>
+        <span>形状偏差，不代表时间或相位误差</span>
+      </div>
+    </section>
+  )
+}

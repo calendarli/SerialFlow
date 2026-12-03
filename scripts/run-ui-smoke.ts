@@ -13,9 +13,11 @@ const suite =
         ? 'remote-serial-ui-smoke'
         : process.argv[2] === 'plot-renderer'
           ? 'plot-renderer-ui'
-          : process.argv[2] === 'plot'
-            ? 'plot-ui-smoke'
-            : 'firmware-ui-smoke'
+          : process.argv[2] === 'lissajous'
+            ? 'lissajous-ui-smoke'
+            : process.argv[2] === 'plot'
+              ? 'plot-ui-smoke'
+              : 'firmware-ui-smoke'
 const output = resolve(root, '.tmp', 'ui-smoke')
 await mkdir(output, { recursive: true })
 if (suite === 'plot-renderer-ui') {

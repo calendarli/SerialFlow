@@ -34,6 +34,7 @@ type Props = {
   store: PlotStore
   enabledPorts: string[]
   embedded?: boolean
+  active?: boolean
   receivePaused: boolean
   onReceivePausedChange: (paused: boolean) => void
 }
@@ -226,6 +227,7 @@ export function PlotPanel({
   store,
   enabledPorts,
   embedded = false,
+  active = true,
   receivePaused,
   onReceivePausedChange
 }: Props): React.JSX.Element {
@@ -353,9 +355,10 @@ export function PlotPanel({
     return () => observer.disconnect()
   }, [collapsed])
 
+  const observing = active || cursorSelection !== null || fixedCursorIds !== null
   const revision = useSyncExternalStore(
-    paused ? () => () => {} : store.subscribe,
-    paused ? () => 0 : store.getSnapshot
+    paused || !observing ? () => () => {} : store.subscribe,
+    paused || !observing ? () => 0 : store.getSnapshot
   )
   useEffect(() => {
     store.configureClocks(clockSettings)
@@ -797,7 +800,7 @@ export function PlotPanel({
 
   useEffect(() => {
     const worker = plotWorkerRef.current
-    if (!workerRenderingRef.current || !worker) return
+    if (!observing || !workerRenderingRef.current || !worker) return
     const syncKey = `${paused ? 'paused' : 'live'}\u0000${startId}\u0000${enabledPorts.join('\u0000')}`
     const previous = workerSyncRef.current
     const lastId = allSamples.at(-1)?.id || 0
@@ -815,10 +818,20 @@ export function PlotPanel({
       [packet.numbers.buffer, packet.sources.buffer, packet.gaps.buffer]
     )
     workerSyncRef.current = { key: syncKey, lastId }
-  }, [allSamples, revision, enabledPorts, paused, pointLimit, startId, workerReady, canvasEpoch])
+  }, [
+    observing,
+    allSamples,
+    revision,
+    enabledPorts,
+    paused,
+    pointLimit,
+    startId,
+    workerReady,
+    canvasEpoch
+  ])
 
   useEffect(() => {
-    if (!workerReady || !plotWorkerRef.current) return
+    if (!observing || !workerReady || !plotWorkerRef.current) return
     plotWorkerRef.current.postMessage({
       type: 'statistics',
       requestId: ++statsRequest.current,
@@ -827,12 +840,23 @@ export function PlotPanel({
       channels: activeChannelNames,
       cursors
     })
-  }, [revision, startIndex, endIndex, activeChannelNames, cursors, workerReady, paused, startId])
+  }, [
+    observing,
+    revision,
+    startIndex,
+    endIndex,
+    activeChannelNames,
+    cursors,
+    workerReady,
+    paused,
+    startId
+  ])
 
   useEffect(() => {
     const worker = plotWorkerRef.current
     const host = plotCanvasRef.current
-    if (!workerRenderingRef.current || !worker || !host || collapsed || !series.length) return
+    if (!active || !workerRenderingRef.current || !worker || !host || collapsed || !series.length)
+      return
     const rect = host.getBoundingClientRect()
     worker.postMessage({
       type: 'render',
@@ -857,6 +881,7 @@ export function PlotPanel({
       lineMode
     })
   }, [
+    active,
     collapsed,
     endIndex,
     height,
@@ -882,6 +907,7 @@ export function PlotPanel({
     const canvas = curveCanvasRef.current
     const host = plotCanvasRef.current
     if (
+      !active ||
       workerRenderingRef.current ||
       !canvas ||
       !host ||
@@ -924,6 +950,7 @@ export function PlotPanel({
     canvas.dataset.renderer = 'canvas-main'
     renderer.dispose()
   }, [
+    active,
     collapsed,
     series,
     endIndex,

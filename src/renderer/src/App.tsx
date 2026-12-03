@@ -15,6 +15,7 @@ import { removeReplyGroup } from './auto-reply-groups'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ReceivePanel } from './components/ReceivePanel'
 import { PlotPanel } from './components/PlotPanel'
+import { LissajousPanel } from './components/LissajousPanel'
 import { PlotStore } from './plot-store'
 import { ModbusPanel } from './components/ModbusPanel'
 import { AutoReplyPanel } from './components/AutoReplyPanel'
@@ -537,6 +538,8 @@ function App(): React.JSX.Element {
     'serial' | 'pairs' | 'commands' | 'rules' | 'modbus' | 'about'
   >('serial')
   const serialPairs = useSerialPairs(sideTab === 'pairs')
+  const [workspaceTab, setWorkspaceTab] = useState<'interaction' | 'xy'>('interaction')
+  const [xyVisited, setXYVisited] = useState(false)
   const [rxCommunicationCount, setRxCommunicationCount] = useState(0)
   const [txCommunicationCount, setTxCommunicationCount] = useState(0)
   const [rxFrequency, setRxFrequency] = useState(0)
@@ -1659,78 +1662,140 @@ function App(): React.JSX.Element {
             onSend={(text, hex, port) => sendCommandData(text, hex, null, port)}
           />
         ) : (
-          <section
-            className="content interaction-content"
-            style={{ gridTemplateRows: `minmax(200px, 1fr) ${sendPanelHeight}px` }}
-          >
-            <div className="interaction-stack">
-              <PlotPanel
-                store={plotStore}
-                enabledPorts={enabledPlotPorts}
-                receivePaused={paused}
-                onReceivePausedChange={setPaused}
-                embedded
-              />
-              <ReceivePanel
-                configs={serialConfigs}
-                onFramingChange={updateReceiveFraming}
-                onFixedLengthChange={updateReceiveFixedLength}
-                entries={interactionCache.entries}
-                rxHex={rxHex}
-                timestamp={timestamp}
-                paused={paused}
-                autoPauseEnabled={autoPauseEnabled}
-                autoPausePattern={autoPausePattern}
-                autoPauseRegex={autoPauseRegex}
-                autoPauseHex={autoPauseHex}
-                cacheSizeMb={interactionCacheMb}
-                cacheEntryLimit={interactionCacheEntries}
-                display={interactionDisplay}
-                onDisplayChange={changeInteractionDisplay}
-                fontSize={interactionFontSize}
-                onClear={clearReceive}
-                onRxHexChange={setRxHex}
-                onTimestampChange={setTimestamp}
-                onPausedChange={setPaused}
-                onAutoPauseEnabledChange={setAutoPauseEnabled}
-                onAutoPausePatternChange={setAutoPausePattern}
-                onAutoPauseRegexChange={setAutoPauseRegex}
-                onAutoPauseHexChange={setAutoPauseHex}
-                onCacheSizeChange={changeInteractionCacheMb}
-                onCacheEntryLimitChange={changeInteractionEntryLimit}
-                onFontSizeChange={changeInteractionFontSize}
-              />
-            </div>
-            <SendPanel
-              text={sendText}
-              hex={sendHex}
-              lineEnding={sendLineEnding}
-              autoSend={autoSend}
-              autoSendRunning={autoSendRunning}
-              interval={interval}
-              autoSendCount={autoSendCount}
-              crcEnabled={sendCrcEnabled}
-              crcMode={sendCrcMode}
-              openedPorts={openedPortList}
-              targetPort={sendPort}
-              onTextChange={setSendText}
-              onHexChange={changeSendMode}
-              onLineEndingChange={setSendLineEnding}
-              onAutoSendChange={changeAutoSend}
-              onIntervalChange={setIntervalValue}
-              onAutoSendCountChange={setAutoSendCount}
-              onSend={() => void triggerSend()}
-              onCrcEnabledChange={setSendCrcEnabled}
-              onCrcModeChange={setSendCrcMode}
-              onTargetPortChange={setSendPort}
-              height={sendPanelHeight}
-              onHeightChange={(value) => setSendPanelHeight(clampSendPanelHeight(value))}
-              onHeightCommit={(value) => {
-                const height = clampSendPanelHeight(value)
-                setSendPanelHeight(height)
-                localStorage.setItem(sendPanelHeightKey, String(height))
+          <section className="serial-workspace">
+            <nav
+              className="workspace-tabs"
+              role="tablist"
+              aria-label="串口工作区"
+              onKeyDown={(event) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                event.preventDefault()
+                const next =
+                  event.key === 'Home'
+                    ? 'interaction'
+                    : event.key === 'End'
+                      ? 'xy'
+                      : workspaceTab === 'xy'
+                        ? 'interaction'
+                        : 'xy'
+                setWorkspaceTab(next)
+                if (next === 'xy') setXYVisited(true)
+                event.currentTarget
+                  .querySelector<HTMLButtonElement>(`#workspace-tab-${next}`)
+                  ?.focus()
               }}
-            />
+            >
+              <button
+                type="button"
+                role="tab"
+                id="workspace-tab-interaction"
+                aria-controls="workspace-interaction"
+                aria-selected={workspaceTab === 'interaction'}
+                tabIndex={workspaceTab === 'interaction' ? 0 : -1}
+                onClick={() => setWorkspaceTab('interaction')}
+              >
+                数据收发
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="workspace-tab-xy"
+                aria-controls="workspace-xy"
+                aria-selected={workspaceTab === 'xy'}
+                tabIndex={workspaceTab === 'xy' ? 0 : -1}
+                onClick={() => {
+                  setWorkspaceTab('xy')
+                  setXYVisited(true)
+                }}
+              >
+                李萨如曲线
+              </button>
+            </nav>
+            {xyVisited && (
+              <LissajousPanel
+                active={workspaceTab === 'xy'}
+                ports={targetPortOptions}
+                openedPorts={openedPortList}
+              />
+            )}
+            <section
+              id="workspace-interaction"
+              role="tabpanel"
+              aria-labelledby="workspace-tab-interaction"
+              hidden={workspaceTab !== 'interaction'}
+              className="content interaction-content"
+              style={{ gridTemplateRows: `minmax(200px, 1fr) ${sendPanelHeight}px` }}
+            >
+              <div className="interaction-stack">
+                <PlotPanel
+                  active={workspaceTab === 'interaction'}
+                  store={plotStore}
+                  enabledPorts={enabledPlotPorts}
+                  receivePaused={paused}
+                  onReceivePausedChange={setPaused}
+                  embedded
+                />
+                <ReceivePanel
+                  configs={serialConfigs}
+                  onFramingChange={updateReceiveFraming}
+                  onFixedLengthChange={updateReceiveFixedLength}
+                  entries={interactionCache.entries}
+                  rxHex={rxHex}
+                  timestamp={timestamp}
+                  paused={paused}
+                  autoPauseEnabled={autoPauseEnabled}
+                  autoPausePattern={autoPausePattern}
+                  autoPauseRegex={autoPauseRegex}
+                  autoPauseHex={autoPauseHex}
+                  cacheSizeMb={interactionCacheMb}
+                  cacheEntryLimit={interactionCacheEntries}
+                  display={interactionDisplay}
+                  onDisplayChange={changeInteractionDisplay}
+                  fontSize={interactionFontSize}
+                  onClear={clearReceive}
+                  onRxHexChange={setRxHex}
+                  onTimestampChange={setTimestamp}
+                  onPausedChange={setPaused}
+                  onAutoPauseEnabledChange={setAutoPauseEnabled}
+                  onAutoPausePatternChange={setAutoPausePattern}
+                  onAutoPauseRegexChange={setAutoPauseRegex}
+                  onAutoPauseHexChange={setAutoPauseHex}
+                  onCacheSizeChange={changeInteractionCacheMb}
+                  onCacheEntryLimitChange={changeInteractionEntryLimit}
+                  onFontSizeChange={changeInteractionFontSize}
+                />
+              </div>
+              <SendPanel
+                text={sendText}
+                hex={sendHex}
+                lineEnding={sendLineEnding}
+                autoSend={autoSend}
+                autoSendRunning={autoSendRunning}
+                interval={interval}
+                autoSendCount={autoSendCount}
+                crcEnabled={sendCrcEnabled}
+                crcMode={sendCrcMode}
+                openedPorts={openedPortList}
+                targetPort={sendPort}
+                onTextChange={setSendText}
+                onHexChange={changeSendMode}
+                onLineEndingChange={setSendLineEnding}
+                onAutoSendChange={changeAutoSend}
+                onIntervalChange={setIntervalValue}
+                onAutoSendCountChange={setAutoSendCount}
+                onSend={() => void triggerSend()}
+                onCrcEnabledChange={setSendCrcEnabled}
+                onCrcModeChange={setSendCrcMode}
+                onTargetPortChange={setSendPort}
+                height={sendPanelHeight}
+                onHeightChange={(value) => setSendPanelHeight(clampSendPanelHeight(value))}
+                onHeightCommit={(value) => {
+                  const height = clampSendPanelHeight(value)
+                  setSendPanelHeight(height)
+                  localStorage.setItem(sendPanelHeightKey, String(height))
+                }}
+              />
+            </section>
           </section>
         )}
       </section>

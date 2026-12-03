@@ -10,6 +10,17 @@ const moduleRequire = createRequire(path.join(root, 'package.json'))
 const Module = NodeModule as unknown as { _load: (name: string, ...args: unknown[]) => unknown }
 const load = Module._load
 Module._load = function (name, ...args) {
+  if (name === 'electron' && process.env.SERIALFLOW_UI_OFFSCREEN === '1') {
+    const electron = load.call(this, name, ...args) as typeof import('electron')
+    return {
+      ...electron,
+      BrowserWindow: class extends electron.BrowserWindow {
+        constructor(options: Electron.BrowserWindowConstructorOptions) {
+          super({ ...options, webPreferences: { ...options.webPreferences, offscreen: true } })
+        }
+      }
+    }
+  }
   if (name === 'serialport')
     return {
       SerialPort: class {
@@ -48,6 +59,13 @@ async function until(fn: () => unknown | Promise<unknown>, description: string, 
   throw new Error(`UI condition timed out: ${description}`)
 }
 const deadline = setTimeout(() => app.exit(1), 85000)
+async function capture(window: BrowserWindow): Promise<Electron.NativeImage> {
+  await window.webContents.executeJavaScript(`new Promise(resolve => {
+    const timer=setTimeout(resolve,150);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve()}));
+  })`)
+  return window.webContents.capturePage()
+}
 app.whenReady().then(async () => {
   try {
     await until(() => BrowserWindow.getAllWindows().length, 'main window')
@@ -95,7 +113,10 @@ app.whenReady().then(async () => {
       return {height:plot.height, available:stack.height, receive:receiver.height}
     })()`)
     window.setSize(1400, 1300)
-    await until(async () => (await layout()).available > 950, 'tall plot container')
+    await until(
+      async () => (await layout()).available > 900,
+      'tall plot container below workspace tabs'
+    )
     const centered = async () => {
       const size = await layout()
       return Math.abs(size.height - size.available / 2) < 2
@@ -211,7 +232,7 @@ app.whenReady().then(async () => {
     await assertEmptyPlot()
     fs.writeFileSync(
       path.join(root, '.tmp/ui-smoke/plot-empty.png'),
-      (await window.webContents.capturePage()).toPNG()
+      (await capture(window)).toPNG()
     )
     await click('设置')
     await click('时间', '[aria-label="曲线 X 轴模式"] button')
@@ -250,7 +271,7 @@ app.whenReady().then(async () => {
     )
     fs.writeFileSync(
       path.join(root, '.tmp/ui-smoke/plot-settings.png'),
-      (await window.webContents.capturePage()).toPNG()
+      (await capture(window)).toPNG()
     )
     await selectSetting('绘图引擎', 'canvas')
     await until(
@@ -393,7 +414,7 @@ app.whenReady().then(async () => {
     )
     fs.writeFileSync(
       path.join(root, '.tmp/ui-smoke/plot-short-labels.png'),
-      (await window.webContents.capturePage()).toPNG()
+      (await capture(window)).toPNG()
     )
     await run(
       `document.querySelector('.plot-panel-resizer').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`
@@ -518,7 +539,7 @@ app.whenReady().then(async () => {
     await new Promise((resolve) => setTimeout(resolve, 80))
     fs.writeFileSync(
       path.join(root, '.tmp/ui-smoke/plot-cursors.png'),
-      (await window.webContents.capturePage()).toPNG()
+      (await capture(window)).toPNG()
     )
     measurementWindow()!.showInactive()
     await measureRun(
@@ -526,7 +547,7 @@ app.whenReady().then(async () => {
     )
     fs.writeFileSync(
       path.join(root, '.tmp/ui-smoke/plot-measurement-window.png'),
-      (await measurementWindow()!.webContents.capturePage()).toPNG()
+      (await capture(measurementWindow()!)).toPNG()
     )
     measurementWindow()!.close()
     await until(() => !measurementWindow(), 'measurement window closes')
@@ -661,7 +682,7 @@ app.whenReady().then(async () => {
     )
     fs.writeFileSync(
       path.join(root, '.tmp/ui-smoke/plot-measurement-styled.png'),
-      (await measurementView.webContents.capturePage()).toPNG()
+      (await capture(measurementView)).toPNG()
     )
     measurementView.setSize(680, 420)
     await until(() => measureRun('window.innerWidth < 700'), 'narrow measurement layout')
@@ -680,7 +701,7 @@ app.whenReady().then(async () => {
     )
     fs.writeFileSync(
       path.join(root, '.tmp/ui-smoke/plot-measurement-narrow.png'),
-      (await measurementView.webContents.capturePage()).toPNG()
+      (await capture(measurementView)).toPNG()
     )
     const metrics = await run(
       `(() => {clearInterval(window.__timer); const lags=window.__lags.sort((a,b)=>a-b); return {lagSamples:lags.length,lagP50:lags[Math.floor(lags.length*.5)],lagP95:lags[Math.floor(lags.length*.95)],lagMax:Math.max(...lags),header:document.querySelector('.plot-heading').textContent} })()`
@@ -726,6 +747,7 @@ app.whenReady().then(async () => {
     clearTimeout(deadline)
     app.exit(0)
   } catch (error) {
+    console.error(error)
     const window = BrowserWindow.getAllWindows()[0]
     if (window) {
       console.error(
@@ -735,7 +757,7 @@ app.whenReady().then(async () => {
       )
       fs.writeFileSync(
         path.join(root, '.tmp/ui-smoke/plot-failure.png'),
-        (await window.webContents.capturePage()).toPNG()
+        (await capture(window)).toPNG()
       )
     }
     console.error(errors)
