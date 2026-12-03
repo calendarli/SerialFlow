@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type InputHTMLAttributes } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Activity, Circle, Pause, Play, RotateCcw, Settings2, Trash2 } from 'lucide-react'
 import {
   normalizeSettings,
@@ -13,6 +13,16 @@ import { useXYLayout } from '../lissajous/use-xy-layout'
 import type { TargetPortOption } from '../types'
 import '../assets/lissajous.css'
 import { formatDecimalValue as format } from '../plot-display'
+
+import { NumberInput, Numeric } from './XYNumberInput'
+import {
+  LissajousAnalysisTools,
+  XYCaptureResults,
+  XYCursorResults,
+  XYFitResults,
+  XYReplayControls,
+  type XYTool
+} from './LissajousAnalysis'
 
 const storageKey = 'serialflow.lissajous'
 function loadSettings(): XYSettings {
@@ -40,39 +50,6 @@ const waveFields: {
   { key: 'duration', label: '参考时长', unit: 's', min: 0.1, max: 10, step: 0.01 }
 ]
 type Ranges = Partial<Record<keyof Wave, { min: number; max: number; step: number }>>
-function NumberInput({
-  value,
-  onValueChange,
-  ...props
-}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
-  value: number
-  onValueChange: (n: number) => void
-}): React.JSX.Element {
-  const [text, setText] = useState(format(value))
-  const editing = useRef(false)
-  useEffect(() => {
-    if (!editing.current) setText(format(value))
-  }, [value])
-  return (
-    <input
-      {...props}
-      type="number"
-      value={text}
-      onFocus={() => {
-        editing.current = true
-      }}
-      onChange={(event) => {
-        const next = event.target.value
-        setText(next)
-        if (next !== '' && Number.isFinite(Number(next))) onValueChange(Number(next))
-      }}
-      onBlur={() => {
-        editing.current = false
-        setText(format(value))
-      }}
-    />
-  )
-}
 function WaveEditor({
   value,
   onChange,
@@ -239,35 +216,6 @@ function WaveEditor({
     </div>
   )
 }
-function Numeric({
-  label,
-  value,
-  onChange,
-  min,
-  max,
-  step = 'any'
-}: {
-  label: string
-  value: number
-  onChange: (n: number) => void
-  min?: number
-  max?: number
-  step?: number | string
-}): React.JSX.Element {
-  return (
-    <label className="xy-input-label">
-      {label}
-      <NumberInput
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onValueChange={onChange}
-      />
-    </label>
-  )
-}
 export function LissajousPanel({
   active,
   ports,
@@ -283,12 +231,39 @@ export function LissajousPanel({
   const [running, setRunning] = useState(false)
   const [frozen, setFrozen] = useState(false)
   const [showSettings, setShowSettings] = useState(true)
-  const [settingsTab, setSettingsTab] = useState<'signal' | 'reference' | 'display'>('signal')
+  const [settingsTab, setSettingsTab] = useState<'signal' | 'reference' | 'display' | 'tools'>(
+    'signal'
+  )
+  const [tool, setTool] = useState<XYTool>('cursors')
+  const [detail, setDetail] = useState<'overview' | XYTool>('overview')
+  const [measuring, setMeasuring] = useState(false)
+  const [activeCursor, setActiveCursor] = useState<'a' | 'b'>('a')
+  const cursorDrag = useRef<'a' | 'b' | null>(null)
   const layout = useXYLayout()
   const [storageError, setStorageError] = useState('')
   const [referenceVersion, setReferenceVersion] = useState(1)
   const drag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
   const engine = useXYEngine(settings, view, draft, active, frozen, running)
+  const replaying = engine.analysis.mode === 'replay'
+  const displayedSettings = engine.analysis.playback?.settings ?? settings
+  const chooseTool = (next: XYTool): void => {
+    setTool(next)
+    setDetail(next)
+  }
+  const prepareReplay = (): void => {
+    setRunning(false)
+    setFrozen(false)
+    setMeasuring(false)
+  }
+  useEffect(() => {
+    if (replaying) {
+      setRunning(false)
+      setFrozen(false)
+      setSettingsTab('tools')
+      setTool('record')
+      setDetail('record')
+    }
+  }, [replaying])
   const change = (patch: Partial<XYSettings>): void => {
     setFrozen(false)
     setSettings((current) => normalizeSettings({ ...current, ...patch }))
@@ -311,27 +286,28 @@ export function LissajousPanel({
   const rows = [
     [
       'X 峰峰值',
-      Math.abs(settings.reference.ax) * 2,
+      Math.abs(displayedSettings.reference.ax) * 2,
       stats?.count ? stats.xmax - stats.xmin : undefined
     ],
     [
       'Y 峰峰值',
-      Math.abs(settings.reference.ay) * 2,
+      Math.abs(displayedSettings.reference.ay) * 2,
       stats?.count ? stats.ymax - stats.ymin : undefined
     ],
     [
       'X 中心（极值中点）',
-      settings.reference.ox,
+      displayedSettings.reference.ox,
       stats?.count ? (stats.xmax + stats.xmin) / 2 : undefined
     ],
     [
       'Y 中心（极值中点）',
-      settings.reference.oy,
+      displayedSettings.reference.oy,
       stats?.count ? (stats.ymax + stats.ymin) / 2 : undefined
     ]
   ] as const
   const minCycles = stats
-    ? stats.seconds * Math.min(Math.abs(settings.reference.fx), Math.abs(settings.reference.fy))
+    ? stats.seconds *
+      Math.min(Math.abs(displayedSettings.reference.fx), Math.abs(displayedSettings.reference.fy))
     : 0
   return (
     <section
@@ -347,7 +323,15 @@ export function LissajousPanel({
           <Activity size={18} />
           <strong>李萨如曲线</strong>
           <span className={`xy-badge ${running ? 'live' : ''}`}>
-            {frozen ? '画面已冻结' : running ? '采集中' : '待机'}
+            {replaying
+              ? engine.analysis.playback?.playing
+                ? '回放中'
+                : '回放暂停'
+              : frozen
+                ? '画面已冻结'
+                : running
+                  ? '采集中'
+                  : '待机'}
           </span>
         </div>
         <div className="xy-toolbar-actions">
@@ -356,10 +340,15 @@ export function LissajousPanel({
             className="primary"
             data-testid="xy-run"
             disabled={!engine.ready}
-            onClick={() => setRunning(!running)}
+            onClick={() => {
+              if (replaying) {
+                prepareReplay()
+                engine.command({ type: 'playback', action: 'live' })
+              } else setRunning(!running)
+            }}
           >
             {running ? <Pause size={14} /> : <Play size={14} />}
-            {running ? '停止采集' : '开始采集'}
+            {replaying ? '返回实时' : running ? '停止采集' : '开始采集'}
           </button>
           <button
             type="button"
@@ -373,6 +362,7 @@ export function LissajousPanel({
             type="button"
             title="清空实测数据，保留参考曲线"
             data-testid="xy-clear"
+            disabled={replaying}
             onClick={() => {
               engine.clear()
               setFrozen(false)
@@ -396,6 +386,35 @@ export function LissajousPanel({
             <Settings2 size={14} />
             设置
           </button>
+          <button
+            type="button"
+            data-testid="xy-cursors-toggle"
+            aria-pressed={measuring}
+            onClick={() => {
+              setMeasuring(!measuring)
+              setDetail('cursors')
+            }}
+          >
+            XY 游标
+          </button>
+          <button
+            type="button"
+            data-testid="xy-trend-toggle"
+            aria-pressed={Boolean(view.trend)}
+            onClick={() => changeView({ trend: !view.trend })}
+          >
+            误差趋势
+          </button>
+          <button
+            type="button"
+            data-testid="xy-analysis-toggle"
+            onClick={() => {
+              setShowSettings(true)
+              setSettingsTab('tools')
+            }}
+          >
+            分析工具
+          </button>
         </div>
       </div>
       {(engine.error || storageError) && (
@@ -409,44 +428,90 @@ export function LissajousPanel({
         className={`xy-body ${showSettings ? '' : 'settings-hidden'}`}
       >
         <div className="xy-main">
-          <div
-            className="xy-canvas-wrap"
-            ref={engine.canvasRef}
-            onWheel={(event) =>
-              changeView({
-                zoom: Math.max(0.05, Math.min(10000, view.zoom * Math.exp(-event.deltaY * 0.001)))
-              })
-            }
-            onPointerDown={(event) => {
-              if (event.button !== 0) return
-              event.currentTarget.setPointerCapture(event.pointerId)
-              drag.current = {
-                x: event.clientX,
-                y: event.clientY,
-                panX: view.panX,
-                panY: view.panY
+          <div className={`xy-plots ${view.trend ? 'with-trend' : ''}`}>
+            <div
+              className="xy-canvas-wrap"
+              ref={engine.canvasRef}
+              onWheel={(event) =>
+                changeView({
+                  zoom: Math.max(0.05, Math.min(10000, view.zoom * Math.exp(-event.deltaY * 0.001)))
+                })
               }
-            }}
-            onPointerMove={(event) => {
-              if (!drag.current) return
-              changeView({
-                panX:
-                  drag.current.panX -
-                  (event.clientX - drag.current.x) /
-                    Math.max(1, event.currentTarget.clientWidth - 82),
-                panY:
-                  drag.current.panY +
-                  (event.clientY - drag.current.y) /
-                    Math.max(1, event.currentTarget.clientHeight - 68)
-              })
-            }}
-            onPointerUp={() => {
-              drag.current = null
-            }}
-            onPointerCancel={() => {
-              drag.current = null
-            }}
-          />
+              onPointerDown={(event) => {
+                if (event.button !== 0) return
+                event.currentTarget.setPointerCapture(event.pointerId)
+                if (measuring && !event.altKey) {
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  const which =
+                    engine.hitCursor(event.clientX - rect.left, event.clientY - rect.top) ??
+                    activeCursor
+                  cursorDrag.current = which
+                  setActiveCursor(which)
+                  setDetail('cursors')
+                  engine.pick(which, event.clientX - rect.left, event.clientY - rect.top)
+                  return
+                }
+                drag.current = {
+                  x: event.clientX,
+                  y: event.clientY,
+                  panX: view.panX,
+                  panY: view.panY
+                }
+              }}
+              onPointerMove={(event) => {
+                if (cursorDrag.current) {
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  engine.pick(
+                    cursorDrag.current,
+                    event.clientX - rect.left,
+                    event.clientY - rect.top
+                  )
+                  return
+                }
+                if (!drag.current) return
+                changeView({
+                  panX:
+                    drag.current.panX -
+                    (event.clientX - drag.current.x) /
+                      Math.max(1, event.currentTarget.clientWidth - 82),
+                  panY:
+                    drag.current.panY +
+                    (event.clientY - drag.current.y) /
+                      Math.max(1, event.currentTarget.clientHeight - 68)
+                })
+              }}
+              onPointerUp={() => {
+                drag.current = null
+                if (cursorDrag.current === 'a') setActiveCursor('b')
+                cursorDrag.current = null
+              }}
+              onPointerCancel={() => {
+                drag.current = null
+                cursorDrag.current = null
+              }}
+            />
+            {view.trend && (
+              <canvas
+                className="xy-trend"
+                data-testid="xy-error-trend"
+                aria-label="参考偏差随时间变化"
+                ref={engine.trendRef}
+              />
+            )}
+            {engine.analysis.trigger.status === 'complete' && (
+              <button
+                type="button"
+                className="xy-capture-toast"
+                onClick={() => {
+                  setShowSettings(true)
+                  setSettingsTab('tools')
+                  chooseTool('capture')
+                }}
+              >
+                超差片段已抓取 · 查看
+              </button>
+            )}
+          </div>
           <div className="xy-legend">
             <span>
               <i style={{ borderColor: view.referenceColor, borderTopStyle: 'dashed' }} />
@@ -454,7 +519,7 @@ export function LissajousPanel({
             </span>
             <span>
               <i style={{ borderColor: view.color }} />
-              {settings.source === 'serial' ? '实测轨迹' : '模拟轨迹'}
+              {replaying ? '回放轨迹' : settings.source === 'serial' ? '实测轨迹' : '模拟轨迹'}
             </span>
             <span>
               <i style={{ borderColor: '#e35454' }} />
@@ -463,89 +528,145 @@ export function LissajousPanel({
             {view.preview && referencePending && (
               <span className="xy-preview-label">橙色：待应用参考</span>
             )}
-            <small>滚轮缩放 · 拖动平移</small>
+            {engine.fit && (
+              <span>
+                <i style={{ borderColor: '#9333ea', borderTopStyle: 'dashed' }} />
+                拟合快照
+              </span>
+            )}
+            <small>{measuring ? '点击 / 拖动选点 · Alt 拖动平移' : '滚轮缩放 · 拖动平移'}</small>
           </div>
           <div className="xy-resizer horizontal" {...layout.separator('overview')} />
           <section className="xy-overview" aria-label="数据总览" data-testid="xy-overview">
             <div className="xy-overview-title">
-              <strong>数据总览</strong>
+              <nav className="xy-detail-tabs" aria-label="分析结果">
+                {(
+                  [
+                    ['overview', '总览'],
+                    ['cursors', '游标'],
+                    ['fit', '拟合'],
+                    ['capture', '抓取'],
+                    ['record', '回放']
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={detail === id}
+                    onClick={() => setDetail(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
               <span>
-                {settings.source === 'simulation' ? '模拟数据' : settings.port || '未选择串口'} ·{' '}
+                {replaying
+                  ? engine.analysis.playback?.name
+                  : settings.source === 'simulation'
+                    ? '模拟数据'
+                    : settings.port || '未选择串口'}{' '}
+                ·{' '}
                 {frozen
                   ? '冻结区间'
-                  : settings.windowSeconds
-                    ? `最近 ${settings.windowSeconds} 秒`
+                  : displayedSettings.windowSeconds
+                    ? `最近 ${format(displayedSettings.windowSeconds)} 秒`
                     : '当前缓存'}{' '}
                 · 参考 #{referenceVersion}
               </span>
             </div>
-            <div className="xy-metrics">
-              {[
-                ['有效采样点', stats?.count.toLocaleString() ?? '0'],
-                ['平均轨迹偏差', stats?.count ? format(stats.mean) : '—'],
-                ['最大轨迹偏差', stats?.count ? format(stats.max) : '—'],
-                ['容差内占比', stats?.count ? `${format(stats.within * 100)}%` : '—']
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <span>{label}</span>
-                  <strong
-                    data-metric={label}
-                    className={value.length > 18 ? 'xy-long-number' : undefined}
-                    title={value}
-                  >
-                    {value}
-                  </strong>
-                </div>
-              ))}
-            </div>
-            <table>
-              <thead>
-                <tr>
-                  <th>指标</th>
-                  <th>预设值</th>
-                  <th>{settings.source === 'simulation' ? '模拟值' : '实测值'}</th>
-                  <th>差值</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(([label, expected, actual]) => (
-                  <tr key={label}>
-                    <td>{label}</td>
-                    <td>{format(expected)}</td>
-                    <td>{format(actual)}</td>
-                    <td>
-                      {actual === undefined
-                        ? '—'
-                        : `${actual - expected > 0 ? '+' : ''}${format(actual - expected)}`}
-                    </td>
-                  </tr>
+            <div hidden={detail !== 'overview'}>
+              <div className="xy-metrics">
+                {[
+                  ['有效采样点', stats?.count.toLocaleString() ?? '0'],
+                  ['平均轨迹偏差', stats?.count ? format(stats.mean) : '—'],
+                  ['最大轨迹偏差', stats?.count ? format(stats.max) : '—'],
+                  ['容差内占比', stats?.count ? `${format(stats.within * 100)}%` : '—']
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <span>{label}</span>
+                    <strong
+                      data-metric={label}
+                      className={value.length > 18 ? 'xy-long-number' : undefined}
+                      title={value}
+                    >
+                      {value}
+                    </strong>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-            <div className="xy-stat-foot">
-              <span>
-                区间 {format(stats?.seconds)} s · 观测采样率 {format(stats?.rate)} Hz · RMS 偏差{' '}
-                {stats?.count ? format(stats.rms) : '—'}
-              </span>
-              <span>
-                无效帧 {stats?.invalid ?? 0} · 丢弃 {stats?.dropped ?? 0}{' '}
-                {settings.source === 'serial' ? '字节' : '模拟点'}
-              </span>
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>指标</th>
+                    <th>预设值</th>
+                    <th>
+                      {replaying
+                        ? '回放值'
+                        : settings.source === 'simulation'
+                          ? '模拟值'
+                          : '实测值'}
+                    </th>
+                    <th>差值</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(([label, expected, actual]) => (
+                    <tr key={label}>
+                      <td>{label}</td>
+                      <td>{format(expected)}</td>
+                      <td>{format(actual)}</td>
+                      <td>
+                        {actual === undefined
+                          ? '—'
+                          : `${actual - expected > 0 ? '+' : ''}${format(actual - expected)}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="xy-stat-foot">
+                <span>
+                  区间 {format(stats?.seconds)} s · 观测采样率 {format(stats?.rate)} Hz · RMS 偏差{' '}
+                  {stats?.count ? format(stats.rms) : '—'}
+                </span>
+                <span>
+                  无效帧 {stats?.invalid ?? 0} · 丢弃 {stats?.dropped ?? 0}{' '}
+                  {settings.source === 'serial' ? '字节' : '模拟点'}
+                </span>
+              </div>
+              {stats && stats.count > 0 && minCycles < 1 && (
+                <p className="xy-note">区间可能不足一个完整周期，峰峰值与中心仅反映当前窗口。</p>
+              )}
+              {stats && stats.approximation > 0 && (
+                <p className="xy-note">
+                  偏差为到参考折线的最短距离，理论离散误差上界约 {format(stats.approximation)}
+                  ；参考时长定义比较范围。
+                </p>
+              )}
+              {stats && stats.dropped > 0 && (
+                <p className="xy-warning">
+                  处理发生积压，已丢弃上述数据并断开轨迹；可降低输入速率或缩短参考时长。
+                </p>
+              )}
             </div>
-            {stats && stats.count > 0 && minCycles < 1 && (
-              <p className="xy-note">区间可能不足一个完整周期，峰峰值与中心仅反映当前窗口。</p>
-            )}
-            {stats && stats.approximation > 0 && (
-              <p className="xy-note">
-                偏差为到参考折线的最短距离，理论离散误差上界约 {format(stats.approximation)}
-                ；参考时长定义比较范围。
-              </p>
-            )}
-            {stats && stats.dropped > 0 && (
-              <p className="xy-warning">
-                处理发生积压，已丢弃上述数据并断开轨迹；可降低输入速率或缩短参考时长。
-              </p>
-            )}
+            <div hidden={detail !== 'cursors'}>
+              <XYCursorResults engine={engine} />
+            </div>
+            <div hidden={detail !== 'fit'}>
+              <XYFitResults engine={engine} />
+            </div>
+            <div hidden={detail !== 'capture'}>
+              <XYCaptureResults
+                engine={engine}
+                onLoad={() => {
+                  prepareReplay()
+                  engine.command({ type: 'load-source', source: 'capture' })
+                }}
+              />
+            </div>
+            <div hidden={detail !== 'record'}>
+              <XYReplayControls engine={engine} onLoad={prepareReplay} />
+            </div>
           </section>
         </div>
         <div
@@ -561,14 +682,18 @@ export function LissajousPanel({
                 ? '信号输入与采集参数'
                 : settingsTab === 'reference'
                   ? '理想基准 · 应用后锁定'
-                  : '坐标、轨迹与外观'}
+                  : settingsTab === 'display'
+                    ? '坐标、轨迹与外观'
+                    : '测量、拟合、抓取与录制'}
             </span>
             <nav
               className="xy-settings-tabs"
               role="tablist"
               aria-label="曲线设置分类"
               onKeyDown={(event) => {
-                const tabs = ['signal', 'reference', 'display'] as const
+                const tabs = (
+                  replaying ? ['display', 'tools'] : ['signal', 'reference', 'display', 'tools']
+                ) as readonly ('signal' | 'reference' | 'display' | 'tools')[]
                 const index = tabs.indexOf(settingsTab)
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
                 event.preventDefault()
@@ -577,8 +702,8 @@ export function LissajousPanel({
                     event.key === 'Home'
                       ? 0
                       : event.key === 'End'
-                        ? 2
-                        : (index + (event.key === 'ArrowRight' ? 1 : 2)) % 3
+                        ? tabs.length - 1
+                        : (index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length
                   ]
                 setSettingsTab(next)
                 event.currentTarget
@@ -588,9 +713,10 @@ export function LissajousPanel({
             >
               {(
                 [
-                  ['signal', '信号参数'],
-                  ['reference', '理想参考'],
-                  ['display', '显示设置']
+                  ['signal', '信号'],
+                  ['reference', '参考'],
+                  ['display', '显示'],
+                  ['tools', '分析']
                 ] as const
               ).map(([id, title]) => (
                 <button
@@ -598,6 +724,7 @@ export function LissajousPanel({
                   id={`xy-settings-tab-${id}`}
                   type="button"
                   role="tab"
+                  disabled={replaying && (id === 'signal' || id === 'reference')}
                   aria-selected={settingsTab === id}
                   aria-controls={`xy-settings-${id}`}
                   tabIndex={settingsTab === id ? 0 : -1}
@@ -907,7 +1034,9 @@ export function LissajousPanel({
                   ['equal', 'X / Y 等比例刻度'],
                   ['fade', '轨迹余辉'],
                   ['points', '散点模式'],
-                  ['auto', '自动量程']
+                  ['auto', '自动量程'],
+                  ['trend', '显示误差趋势'],
+                  ['fitted', '显示拟合曲线']
                 ] as const
               ).map(([key, label]) => (
                 <label className="xy-check" key={key}>
@@ -965,6 +1094,31 @@ export function LissajousPanel({
                   非等比例刻度会改变视觉形状；任意参考的容差带仅在等比例刻度下绘制。
                 </p>
               )}
+            </div>
+          </section>
+          <section
+            className="xy-settings-section"
+            id="xy-settings-tools"
+            role="tabpanel"
+            aria-labelledby="xy-settings-tab-tools"
+            hidden={settingsTab !== 'tools'}
+          >
+            <div className="xy-settings-section-title">
+              <Settings2 size={14} />
+              测量与分析
+            </div>
+            <div className="xy-settings-content">
+              <LissajousAnalysisTools
+                engine={engine}
+                tab={tool}
+                onTabChange={chooseTool}
+                measuring={measuring}
+                onMeasuringChange={setMeasuring}
+                activeCursor={activeCursor}
+                onCursorChange={setActiveCursor}
+                onStart={() => setRunning(true)}
+                onLoad={prepareReplay}
+              />
             </div>
           </section>
         </aside>

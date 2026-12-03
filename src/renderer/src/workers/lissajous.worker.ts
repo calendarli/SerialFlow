@@ -1,22 +1,19 @@
-import {
-  ReferenceCurve,
-  XYBuffer,
-  XYReceiver,
-  defaultSettings,
-  normalizeSettings,
-  wavePoint
-} from '../lissajous/model'
-import { drawXY, type XYFrame } from '../lissajous/render'
+import { ReferenceCurve, defaultSettings, normalizeSettings, wavePoint } from '../lissajous/model'
+import { drawXY, defaultView, type XYFrame } from '../lissajous/render'
 import type { XYRequest, XYResponse } from '../lissajous/protocol'
 import { XYSimulator } from '../lissajous/simulator'
+import { XYWorkspace } from '../lissajous/workspace'
+import { displaySamples, errorTrend, packedOverview } from '../lissajous/analysis'
+import { XYReceiver } from '../lissajous/model'
+import { formatDecimalValue } from '../plot-display'
 
 const scope = self as unknown as {
   postMessage: (message: XYResponse, transfer?: Transferable[]) => void
   onmessage: (event: MessageEvent<XYRequest>) => void
 }
 let settings = defaultSettings
+const workspace = new XYWorkspace(settings)
 let reference = new ReferenceCurve(settings.reference)
-let buffer = new XYBuffer(settings.capacity, settings.tolerance)
 let receiver = new XYReceiver(settings.receive)
 let simulator = new XYSimulator(settings.simulation)
 let running = false,
@@ -30,13 +27,22 @@ let gap = true,
   timeOffset = 0
 let canvas: OffscreenCanvas | undefined
 let context: OffscreenCanvasRenderingContext2D | null = null
-let frozenFrame: XYFrame | undefined
-let cachedFrame: XYFrame | undefined
-let dirty = true
-let preview = reference.points
+let frozenFrame: XYFrame | undefined, cachedFrame: XYFrame | undefined
+let dirty = true,
+  trendTime = -Infinity
+let trend: Float64Array = new Float64Array(),
+  preview = reference.points
 
-function clear(): void {
-  buffer = new XYBuffer(settings.capacity, settings.tolerance)
+function notify(): void {
+  scope.postMessage({ type: 'analysis', state: workspace.state() })
+}
+function invalidate(): void {
+  frozenFrame = undefined
+  cachedFrame = undefined
+  dirty = true
+  trendTime = -Infinity
+}
+function clockReset(): void {
   receiver = new XYReceiver(settings.receive)
   simulator = new XYSimulator(settings.simulation)
   simulationOrigin = performance.now()
@@ -46,9 +52,50 @@ function clear(): void {
   firstTime = undefined
   lastTime = 0
   timeOffset = 0
-  frozenFrame = undefined
-  cachedFrame = undefined
-  dirty = true
+  reference = new ReferenceCurve(settings.reference)
+  invalidate()
+}
+function clear(): void {
+  workspace.reset(settings)
+  clockReset()
+  notify()
+}
+
+async function captureImage(): Promise<void> {
+  try {
+    const session = workspace.snapshot('capture'),
+      curve = new ReferenceCurve(session.settings.reference)
+    const image = new OffscreenCanvas(1200, 800),
+      ctx = image.getContext('2d')!
+    const frame: XYFrame = {
+      points: displaySamples(session.data, session.settings.tolerance),
+      reference: curve.points,
+      preview: new Float64Array(),
+      referenceBounds: curve.bounds,
+      tolerance: session.settings.tolerance,
+      circle: curve.circle
+        ? { x: curve.wave.ox, y: curve.wave.oy, radius: Math.abs(curve.wave.ax) }
+        : null,
+      overview: packedOverview(session.data, session.settings.tolerance)
+    }
+    drawXY(ctx, 1200, 800, 1, frame, { ...defaultView, fade: false })
+    ctx.font = '12px "Segoe UI", sans-serif'
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#172033'
+    ctx.fillText(
+      '超差抓取 · t=' +
+        formatDecimalValue(session.trigger?.at) +
+        ' s · ' +
+        frame.overview.count +
+        ' 原始点',
+      80,
+      15
+    )
+    const blob = await image.convertToBlob({ type: 'image/png' })
+    scope.postMessage({ type: 'capture-image', blob, createdAt: session.createdAt })
+  } catch (error) {
+    scope.postMessage({ type: 'notice', message: '抓取数据已保留，截图生成失败：' + String(error) })
+  }
 }
 function append(x: number, y: number, time: number, breakBefore: boolean): void {
   firstTime ??= time
@@ -59,12 +106,26 @@ function append(x: number, y: number, time: number, breakBefore: boolean): void 
     breakBefore = true
   }
   lastTime = t
-  if (settings.windowSeconds) buffer.trim(t - settings.windowSeconds)
-  buffer.push({ x, y, t, gap: gap || breakBefore, distance: reference.distance(x, y) })
+  const event = workspace.push({
+    x,
+    y,
+    t,
+    gap: gap || breakBefore,
+    distance: reference.distance(x, y)
+  })
   gap = false
   dirty = true
+  if (event) notify()
+  if (event === 'capture') void captureImage()
 }
 setInterval(() => {
+  if (workspace.mode === 'replay') {
+    if (workspace.advance()) {
+      dirty = true
+      if (!workspace.isPlaying) notify()
+    }
+    return
+  }
   if (!running || settings.source !== 'simulation') return
   const target = Math.floor(((performance.now() - simulationOrigin) / 1000) * settings.sampleRate)
   if (target - simulationIndex > 4096) {
@@ -80,13 +141,22 @@ setInterval(() => {
     append(x, y, time, false)
   }
 }, 20)
+setInterval(() => {
+  const state = workspace.state()
+  if (
+    state.recording ||
+    state.playback?.playing ||
+    state.trigger.status === 'collecting' ||
+    state.trigger.status === 'armed'
+  )
+    notify()
+}, 250)
 
 scope.onmessage = ({ data }) => {
   try {
     if (data.type === 'configure') {
       settings = normalizeSettings(data.settings)
       generation = data.generation
-      reference = new ReferenceCurve(settings.reference)
       clear()
     } else if (data.type === 'run') {
       if (data.running && !running) {
@@ -104,14 +174,58 @@ scope.onmessage = ({ data }) => {
       context = canvas.getContext('2d')
     } else if (data.type === 'simulation') {
       settings = { ...settings, simulation: data.wave }
+      workspace.settings = settings
       simulator.update(data.wave)
     } else if (data.type === 'preview') {
       preview = new Float64Array(2049 * 2)
       for (let i = 0; i <= 2048; i++)
         preview.set(wavePoint(data.wave, (i / 2048) * data.wave.duration), i * 2)
       dirty = true
+    } else if (data.type === 'record') {
+      workspace.record(data.enabled, data.capacity)
+      notify()
+    } else if (data.type === 'trigger') {
+      workspace.arm(data.options)
+      notify()
+    } else if (data.type === 'fit-result') {
+      workspace.fit = data.result
+      dirty = true
+      notify()
+    } else if (data.type === 'clear-cursors') {
+      workspace.cursors = { a: null, b: null }
+      dirty = true
+      notify()
+    } else if (data.type === 'pick') {
+      workspace.pick(data.which, data.x, data.y, data.viewport)
+      dirty = true
+      scope.postMessage({ type: 'picked', state: workspace.state() })
+    } else if (data.type === 'snapshot') {
+      const session = workspace.snapshot(data.source)
+      scope.postMessage({ type: 'snapshot', id: data.id, purpose: data.purpose, session }, [
+        session.data.buffer as ArrayBuffer
+      ])
+    } else if (data.type === 'load-replay' || data.type === 'load-source') {
+      const session = data.type === 'load-replay' ? data.session : workspace.snapshot(data.source)
+      workspace.load(session)
+      settings = workspace.settings
+      running = false
+      clockReset()
+      notify()
+    } else if (data.type === 'playback') {
+      workspace.playback(data.action, data.value)
+      settings = workspace.settings
+      if (data.action === 'live') {
+        running = false
+        clockReset()
+      } else invalidate()
+      notify()
     } else if (data.type === 'bytes') {
-      if (data.generation === generation && running && settings.source === 'serial') {
+      if (
+        data.generation === generation &&
+        running &&
+        workspace.mode === 'live' &&
+        settings.source === 'serial'
+      ) {
         if (data.dropped) {
           receiver.reset(true)
           gap = true
@@ -124,8 +238,10 @@ scope.onmessage = ({ data }) => {
     } else if (data.type === 'frame') {
       const started = performance.now()
       if (data.generation !== generation) return
+      workspace.setFrozen(data.frozen)
       if (!data.frozen) frozenFrame = undefined
-      const frame: XYFrame = frozenFrame
+      const buffer = workspace.buffer
+      const base: XYFrame = frozenFrame
         ? { ...frozenFrame, preview }
         : !dirty && cachedFrame
           ? cachedFrame
@@ -151,10 +267,22 @@ scope.onmessage = ({ data }) => {
               }
             }
       if (!data.frozen) {
-        cachedFrame = frame
+        cachedFrame = base
         dirty = false
       }
-      if (data.frozen) frozenFrame = frame
+      if (data.frozen) frozenFrame = base
+      if (data.view.trend && started - trendTime >= 250) {
+        trend = base.overview.count
+          ? errorTrend(workspace.snapshot('view').data)
+          : new Float64Array()
+        trendTime = started
+      }
+      const frame: XYFrame = {
+        ...base,
+        analysis: workspace.state(),
+        fit: workspace.fit,
+        trend: data.view.trend ? trend : undefined
+      }
       if (canvas && context) {
         const w = Math.round(data.width * data.dpr),
           h = Math.round(data.height * data.dpr)
@@ -162,9 +290,8 @@ scope.onmessage = ({ data }) => {
           canvas.width = w
           canvas.height = h
         }
-        drawXY(context, data.width, data.height, data.dpr, frame, data.view)
+        frame.viewport = drawXY(context, data.width, data.height, data.dpr, frame, data.view)
       }
-      // Offscreen rendering only sends small statistics; fallback transfers bounded display geometry.
       const payload = context
         ? {
             ...frame,
@@ -182,11 +309,14 @@ scope.onmessage = ({ data }) => {
       })
     }
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
     scope.postMessage({
-      type: 'error',
-      message: error instanceof Error ? error.message : String(error)
+      type: ['bytes', 'frame', 'configure', 'canvas'].includes(data.type) ? 'error' : 'notice',
+      message,
+      ...(data.type === 'snapshot' ? { id: data.id } : {})
     })
     if (data.type === 'bytes') scope.postMessage({ type: 'ack', generation: data.generation })
+    if (data.type === 'pick') scope.postMessage({ type: 'picked', state: workspace.state() })
   }
 }
 scope.postMessage({ type: 'ready' })

@@ -5,6 +5,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import assert from 'node:assert/strict'
 import NodeModule, { createRequire } from 'node:module'
+import { checkLissajousAnalysis } from './lissajous-analysis-ui'
 
 const root = process.cwd()
 const moduleRequire = createRequire(path.join(root, 'package.json'))
@@ -334,6 +335,7 @@ app.whenReady().then(async () => {
       path.join(root, '.tmp/ui-smoke/lissajous-settings.png'),
       (await window.webContents.capturePage()).toPNG()
     )
+    await checkLissajousAnalysis(window)
     assert.deepEqual(errors, [])
     const report = { ...performanceReport, serialBurstSamples, errors }
     fs.writeFileSync(

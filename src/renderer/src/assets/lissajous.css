@@ -142,6 +142,129 @@
   height: 100%;
   inset: 0;
 }
+.xy-plots {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+.xy-plots.with-trend {
+  grid-template-rows: minmax(0, 1fr) 116px;
+}
+.xy-trend {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+.xy-panel .xy-capture-toast {
+  position: absolute;
+  right: 16px;
+  top: 10px;
+  z-index: 1;
+  background: #fff7ed;
+  color: #9a4c0e;
+  border-color: #fed7aa;
+}
+.xy-detail-tabs {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.xy-panel .xy-detail-tabs button {
+  min-height: 26px;
+  padding: 3px 7px;
+  font-size: 12px;
+  border: 0;
+  background: transparent;
+}
+.xy-panel .xy-detail-tabs button[aria-pressed='true'] {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 650;
+}
+.xy-analysis-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.xy-tool-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.xy-tool-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #fff;
+}
+.xy-tool-card h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.xy-tool-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.xy-tool-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.xy-analysis-tools table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.xy-analysis-tools td,
+.xy-analysis-tools th {
+  padding: 6px 3px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+}
+.xy-analysis-tools td:first-child,
+.xy-analysis-tools th:first-child {
+  text-align: left;
+}
+.xy-cursor-results {
+  overflow: auto;
+}
+.xy-analysis-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.xy-replay {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0;
+  font-size: 12px;
+}
+.xy-replay > span {
+  color: #61718a;
+  font-variant-numeric: tabular-nums;
+}
+.xy-replay input[type='range'] {
+  width: 100%;
+  accent-color: var(--primary);
+}
+.xy-panel .xy-replay select {
+  width: 90px;
+}
 .xy-legend {
   display: flex;
   align-items: center;

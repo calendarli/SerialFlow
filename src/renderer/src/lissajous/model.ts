@@ -213,6 +213,16 @@ export class XYBuffer {
   private squareSum = 0
   private within = 0
   private extrema: Extrema[]
+  get firstId(): number {
+    return this.nextId - this.length + 1
+  }
+  snapshot(): Float64Array {
+    const result = new Float64Array(this.length * 5)
+    const first = Math.min(this.length, this.capacity - this.head)
+    result.set(this.data.subarray(this.head * 5, (this.head + first) * 5))
+    if (first < this.length) result.set(this.data.subarray(0, (this.length - first) * 5), first * 5)
+    return result
+  }
   constructor(
     readonly capacity: number,
     readonly tolerance: number

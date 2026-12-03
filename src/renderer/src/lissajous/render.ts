@@ -1,5 +1,6 @@
 import type { Overview } from './model'
 import { decimalTicks, formatDecimalValue } from '../plot-display'
+import type { AnalysisState, FitResult, Viewport } from './analysis'
 
 export type XYView = {
   reference: boolean
@@ -19,6 +20,8 @@ export type XYView = {
   lineWidth: number
   color: string
   referenceColor: string
+  trend?: boolean
+  fitted?: boolean
 }
 export const defaultView: XYView = {
   reference: true,
@@ -37,9 +40,15 @@ export const defaultView: XYView = {
   panY: 0,
   lineWidth: 1.5,
   color: '#2563eb',
-  referenceColor: '#718096'
+  referenceColor: '#718096',
+  trend: false,
+  fitted: true
 }
 export type XYFrame = {
+  analysis?: AnalysisState
+  trend?: Float64Array
+  fit?: FitResult | null
+  viewport?: Viewport
   points: Float64Array
   reference: Float64Array
   preview: Float64Array
@@ -56,7 +65,7 @@ export function drawXY(
   dpr: number,
   frame: XYFrame,
   view: XYView
-): void {
+): Viewport {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = '#ffffff'
@@ -217,6 +226,29 @@ export function drawXY(
     }
   }
   ctx.globalAlpha = 1
+  // Draw measurement overlays last, including fits that coincide with the samples.
+  if (view.fitted !== false && frame.fit) {
+    ctx.strokeStyle = '#9333ea'
+    ctx.lineWidth = 2
+    ctx.setLineDash([8, 3, 2, 3])
+    curve(frame.fit.points)
+    ctx.setLineDash([])
+  }
+  for (const [name, cursor] of Object.entries(frame.analysis?.cursors ?? {})) {
+    if (!cursor || cursor.expired) continue
+    const x = px(cursor.x),
+      y = py(cursor.y)
+    ctx.fillStyle = name === 'a' ? '#0891b2' : '#db2777'
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(x, y, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.font = 'bold 12px "Segoe UI", sans-serif'
+    ctx.textAlign = 'left'
+    ctx.fillText(name.toUpperCase(), x + 8, y - 8)
+  }
   if (count) {
     ctx.fillStyle = view.color
     ctx.beginPath()
@@ -245,4 +277,5 @@ export function drawXY(
     }
     ctx.fill()
   }
+  return { left, top, width: w, height: h, xmin, xmax, ymin, ymax }
 }

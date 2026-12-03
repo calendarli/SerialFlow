@@ -46,7 +46,7 @@ Modbus 设备预设的数据校验、编码与顺序执行位于 `src/renderer/s
 
 实时曲线使用独立的 `plot-store.ts` 环形缓存，`plot-data.ts` 提供原始区间统计和按像素保留峰谷的降采样，计算通道在 QuickJS Worker 中批量执行。修改曲线时运行 `bun test tests/plot-data.test.ts`，生产构建后运行 `bun run test:ui:plot` 和 `bun run test:ui:serial`。曲线 UI 测试覆盖游标交叉/重合、冻结/恢复、日志独立性、计算通道以及 100,000 点 × 8 通道，并将截图和延迟指标写入 `.tmp/ui-smoke/`。这些测试使用模拟数据，不代表硬件采样精度验收。
 
-李萨如独立页签位于 `components/LissajousPanel.tsx`，`lissajous/` 提供参数、同帧接收、参考空间索引、环形缓存和原始统计，`workers/lissajous.worker.ts` 执行模拟、解析、统计及默认 OffscreenCanvas 绘制。修改时增加运行 `bun test tests/lissajous.test.ts`、构建后 `bun run test:ui:lissajous`，并保留曲线与串口 UI 回归。总览不得基于显示抽点统计，任意参考不得强行封闭，也不能把最近轨迹距离当作相位误差。接口边界和测试输出见 [李萨如说明](docs/lissajous.md)。
+李萨如独立页签位于 `components/LissajousPanel.tsx`，`lissajous/` 提供参数、同帧接收、参考空间索引、环形缓存和原始统计；`workspace.ts` 管理游标、独立录制、超差抓取和回放。`workers/lissajous.worker.ts` 执行模拟、解析、统计及默认 OffscreenCanvas 绘制，`lissajous-analysis.worker.ts` 独立处理原始样本拟合与文件解析、导出。修改时增加运行 `bun test tests/lissajous.test.ts tests/lissajous-analysis.test.ts`、构建后 `bun run test:ui:lissajous`，并保留曲线与串口 UI 回归。总览、拟合和抓取不得基于显示抽点；趋势抽点须保留峰谷，游标吸附原始点，回放使用文件中的参考与偏差。任意参考不得强行封闭，也不能把最近轨迹距离当作相位误差。接口边界和测试输出见 [李萨如说明](docs/lissajous.md)。
 
 Windows 隐藏测试窗口受桌面遮挡影响时，可设置 `SERIALFLOW_UI_OFFSCREEN=1` 后运行曲线或串口 UI 回归，使用离屏窗口稳定绘制与截图；XY 回归默认离屏。此模式验证真实 Electron 界面及 Worker，不等同于原生窗口或硬件显卡兼容性验证。
 

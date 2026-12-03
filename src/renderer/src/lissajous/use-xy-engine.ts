@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Overview, Wave, XYSettings } from './model'
 import { drawXY, type XYView } from './render'
-import type { XYRequest, XYResponse } from './protocol'
+import type { XYRequest, XYResponse, XYAnalysisCommand } from './protocol'
+import { emptyAnalysis, type AnalysisState, type FitResult, type Viewport } from './analysis'
+import type { AnalysisJob, AnalysisReply } from '../workers/lissajous-analysis.worker'
+import { drawErrorTrend } from './trend'
+
+export function downloadXYBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob),
+    link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
 
 export function useXYEngine(
   settings: XYSettings,
@@ -17,9 +29,37 @@ export function useXYEngine(
   ready: boolean
   backend: string
   clear: () => void
+  trendRef: React.RefObject<HTMLCanvasElement | null>
+  analysis: AnalysisState
+  fit: FitResult | null
+  busy: boolean
+  notice: string
+  captureImage: Blob | null
+  command: (command: XYAnalysisCommand) => void
+  fitShape: (shape: FitResult['kind']) => void
+  exportSession: (source: 'recording' | 'capture' | 'view', format: 'json' | 'csv') => void
+  importFile: (file: File) => void
+  pick: (which: 'a' | 'b', x: number, y: number) => void
+  hitCursor: (x: number, y: number) => 'a' | 'b' | null
 } {
   const canvasRef = useRef<HTMLDivElement>(null)
+  const trendRef = useRef<HTMLCanvasElement>(null)
   const workerRef = useRef<Worker | null>(null)
+  const analysisWorkerRef = useRef<Worker | null>(null)
+  const [analysis, setAnalysis] = useState<AnalysisState>(emptyAnalysis)
+  const analysisRef = useRef(analysis)
+  const [fit, setFit] = useState<FitResult | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [captureImage, setCaptureImage] = useState<Blob | null>(null)
+  const viewport = useRef<Viewport | null>(null)
+  const epoch = useRef(0),
+    jobId = useRef(0)
+  const job = useRef<{ id: number; epoch: number; kind: 'fit' | 'export' | 'import' } | null>(null)
+  const pickPending = useRef<Extract<XYAnalysisCommand, { type: 'pick' }> | null>(null)
+  const pickBusy = useRef(false)
+  const seekPending = useRef<Extract<XYAnalysisCommand, { type: 'playback' }> | null>(null)
+  const seekBusy = useRef(false)
   const generation = useRef(0)
   const inputs = useRef({ settings, view, draft, active, frozen, running })
   inputs.current = { settings, view, draft, active, frozen, running }
@@ -39,6 +79,49 @@ export function useXYEngine(
       type: 'module'
     })
     workerRef.current = worker
+    const analysisWorker = new Worker(
+      new URL('../workers/lissajous-analysis.worker.ts', import.meta.url),
+      { type: 'module' }
+    )
+    analysisWorkerRef.current = analysisWorker
+    const updateAnalysis = (state: AnalysisState): void => {
+      analysisRef.current = state
+      setAnalysis(state)
+    }
+    const flushPick = (): void => {
+      if (pickBusy.current || !pickPending.current) return
+      pickBusy.current = true
+      worker.postMessage(pickPending.current)
+      pickPending.current = null
+    }
+    analysisWorker.onmessage = ({ data }: MessageEvent<AnalysisReply>) => {
+      if (!job.current || data.id !== job.current.id) return
+      const task = job.current
+      job.current = null
+      setBusy(false)
+      if (data.kind === 'error') {
+        setNotice(data.message)
+        return
+      }
+      if (data.kind === 'fit') {
+        if (task.epoch !== epoch.current) return
+        setFit(data.result)
+        worker.postMessage({ type: 'fit-result', result: data.result } satisfies XYRequest)
+      } else if (data.kind === 'import') {
+        epoch.current++
+        setFit(null)
+        worker.postMessage({ type: 'load-replay', session: data.session } satisfies XYRequest, [
+          data.session.data.buffer
+        ])
+        resetQueue.current()
+      } else downloadXYBlob(data.blob, data.name)
+      invalidate.current = true
+    }
+    analysisWorker.onerror = (event) => {
+      job.current = null
+      setBusy(false)
+      setNotice('分析 Worker 运行失败：' + event.message)
+    }
     let canvas = document.createElement('canvas')
     canvas.setAttribute('aria-label', '李萨如曲线：参考与实测轨迹')
     host.replaceChildren(canvas)
@@ -88,7 +171,37 @@ export function useXYEngine(
       setReady(false)
     }
     worker.onmessage = ({ data }: MessageEvent<XYResponse>) => {
-      if (data.type === 'ready') {
+      if (data.type === 'analysis' || data.type === 'picked') {
+        updateAnalysis(data.state)
+        invalidate.current = true
+        if (data.type === 'analysis' && seekBusy.current) {
+          seekBusy.current = false
+          if (seekPending.current) {
+            seekBusy.current = true
+            worker.postMessage(seekPending.current)
+            seekPending.current = null
+          }
+        }
+        if (data.type === 'picked') {
+          pickBusy.current = false
+          flushPick()
+        }
+      } else if (data.type === 'notice') {
+        setNotice(data.message)
+        if (job.current?.id === data.id) {
+          job.current = null
+          setBusy(false)
+        }
+      } else if (data.type === 'capture-image') {
+        if (data.createdAt === analysisRef.current.trigger.id) setCaptureImage(data.blob)
+      } else if (data.type === 'snapshot') {
+        if (!job.current || data.id !== job.current.id) return
+        const request: AnalysisJob =
+          data.purpose === 'circle' || data.purpose === 'ellipse'
+            ? { id: data.id, kind: 'fit', shape: data.purpose, data: data.session.data }
+            : { id: data.id, kind: 'export', session: data.session, format: data.purpose }
+        analysisWorker.postMessage(request, [data.session.data.buffer])
+      } else if (data.type === 'ready') {
         setReady(true)
         setError('')
         invalidate.current = true
@@ -117,17 +230,29 @@ export function useXYEngine(
               canvas.width = w
               canvas.height = h
             }
-            drawXY(mainContext, size.width, size.height, size.dpr, data.frame, inputs.current.view)
+            viewport.current = drawXY(
+              mainContext,
+              size.width,
+              size.height,
+              size.dpr,
+              data.frame,
+              inputs.current.view
+            )
           }
           setBackend('Worker 统计 · Canvas 绘图')
         } else setBackend('Worker 绘图与统计')
+        if (data.frame.viewport) viewport.current = data.frame.viewport
+        if (trendRef.current && inputs.current.view.trend)
+          drawErrorTrend(trendRef.current, data.frame)
         if (
           performance.now() - lastSummary >= 250 ||
           inputs.current.frozen ||
-          !inputs.current.running
+          (!inputs.current.running && !data.frame.analysis?.playback?.playing)
         ) {
           lastSummary = performance.now()
           setOverview(data.frame.overview)
+          if (data.frame.analysis) updateAnalysis(data.frame.analysis)
+          setFit(data.frame.fit ?? null)
         }
       }
     }
@@ -155,6 +280,7 @@ export function useXYEngine(
     const offData = window.api.onData(({ path, chunks }) => {
       const current = inputs.current
       if (
+        analysisRef.current.mode === 'replay' ||
         !current.running ||
         current.settings.source !== 'serial' ||
         path !== current.settings.port ||
@@ -194,7 +320,8 @@ export function useXYEngine(
         document.hidden ||
         failed ||
         framePending ||
-        ((!current.running || current.frozen) && !invalidate.current)
+        (((!current.running && !analysisRef.current.playback?.playing) || current.frozen) &&
+          !invalidate.current)
       )
         return
       if (performance.now() - lastFrame < 32) return
@@ -215,6 +342,9 @@ export function useXYEngine(
       offData()
       offStatus()
       worker.terminate()
+      analysisWorker.terminate()
+      analysisWorkerRef.current = null
+      job.current = null
       if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current)
       simulationTimer.current = null
       if (previewTimer.current !== null) window.clearTimeout(previewTimer.current)
@@ -248,6 +378,8 @@ export function useXYEngine(
     if (simulationTimer.current !== null) window.clearTimeout(simulationTimer.current)
     simulationTimer.current = null
     const timer = window.setTimeout(() => {
+      epoch.current++
+      setFit(null)
       generation.current++
       resetQueue.current()
       setOverview(null)
@@ -286,7 +418,107 @@ export function useXYEngine(
     error,
     ready,
     backend,
+    trendRef,
+    analysis,
+    fit,
+    busy,
+    notice,
+    captureImage,
+    command: (command) => {
+      if (command.type === 'playback' && command.action === 'seek') {
+        seekPending.current = command
+        if (!seekBusy.current) {
+          seekBusy.current = true
+          workerRef.current?.postMessage(command)
+          seekPending.current = null
+        }
+        invalidate.current = true
+        return
+      }
+      if (command.type === 'playback') {
+        seekPending.current = null
+        seekBusy.current = false
+      }
+      if (command.type === 'clear-cursors') pickPending.current = null
+      if (command.type === 'trigger' && command.options) setCaptureImage(null)
+      if (command.type === 'fit-result' && command.result === null) setFit(null)
+      if (
+        (command.type === 'playback' && command.action === 'live') ||
+        command.type === 'load-source'
+      ) {
+        epoch.current++
+        setFit(null)
+      }
+      workerRef.current?.postMessage(command)
+      invalidate.current = true
+    },
+    fitShape: (shape) => {
+      if (job.current) return
+      const id = ++jobId.current
+      job.current = { id, epoch: epoch.current, kind: 'fit' }
+      setBusy(true)
+      setNotice('')
+      workerRef.current?.postMessage({
+        type: 'snapshot',
+        id,
+        source: 'view',
+        purpose: shape
+      } satisfies XYRequest)
+    },
+    exportSession: (source, format) => {
+      if (job.current) return
+      const id = ++jobId.current
+      job.current = { id, epoch: epoch.current, kind: 'export' }
+      setBusy(true)
+      setNotice('')
+      workerRef.current?.postMessage({
+        type: 'snapshot',
+        id,
+        source,
+        purpose: format
+      } satisfies XYRequest)
+    },
+    importFile: (file) => {
+      if (job.current) return
+      const id = ++jobId.current
+      job.current = { id, epoch: epoch.current, kind: 'import' }
+      setBusy(true)
+      setNotice('')
+      analysisWorkerRef.current?.postMessage({
+        id,
+        kind: 'import',
+        file,
+        settings: inputs.current.settings
+      } satisfies AnalysisJob)
+    },
+    pick: (which, x, y) => {
+      if (!viewport.current) return
+      const v = viewport.current
+      if (x < v.left || x > v.left + v.width || y < v.top || y > v.top + v.height) return
+      pickPending.current = { type: 'pick', which, x, y, viewport: viewport.current }
+      if (!pickBusy.current) {
+        pickBusy.current = true
+        workerRef.current?.postMessage(pickPending.current)
+        pickPending.current = null
+      }
+    },
+    hitCursor: (x, y) => {
+      const v = viewport.current
+      if (!v) return null
+      for (const which of ['a', 'b'] as const) {
+        const point = analysisRef.current.cursors[which]
+        if (!point || point.expired) continue
+        const px = v.left + ((point.x - v.xmin) / (v.xmax - v.xmin)) * v.width
+        const py = v.top + v.height - ((point.y - v.ymin) / (v.ymax - v.ymin)) * v.height
+        if (Math.hypot(px - x, py - y) <= 10) return which
+      }
+      return null
+    },
     clear: () => {
+      pickPending.current = null
+      seekPending.current = null
+      epoch.current++
+      setFit(null)
       resetQueue.current()
       workerRef.current?.postMessage({ type: 'clear' } satisfies XYRequest)
       setOverview(null)
