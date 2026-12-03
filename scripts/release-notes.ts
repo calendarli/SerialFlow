@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { stableVersion } from './release-version'
 
@@ -56,7 +56,9 @@ export function generateReleaseNotes(tag: string, cwd = process.cwd()): string {
   const compare = previous
     ? `[完整变更](${url}/compare/${encodeURIComponent(previous)}...${encodeURIComponent(tag)})`
     : `[提交记录](${url}/commits/${encodeURIComponent(tag)})`
-  return `# SerialFlow ${tag}\n\n${sections.join('\n\n') || '版本更新。'}\n\n${compare}\n`
+  const highlightsPath = join(cwd, 'docs', 'releases', `v${version}.md`)
+  const highlights = existsSync(highlightsPath) ? readFileSync(highlightsPath, 'utf8').trim() : ''
+  return `# SerialFlow ${tag}\n\n${highlights ? highlights + '\n\n' : ''}${sections.join('\n\n') || '版本更新。'}\n\n${compare}\n`
 }
 
 if (import.meta.main) {

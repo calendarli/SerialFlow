@@ -1,7 +1,7 @@
 import { test } from 'bun:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bumpVersion, nextVersion } from '../scripts/release-version'
@@ -86,6 +86,24 @@ test('first release includes history, even if the tag is on the root commit', ()
     assert.match(generateReleaseNotes('v1.2.3', cwd), /initial application/)
     git('commit', '--allow-empty', '--quiet', '-m', 'fix: more work')
     assert.throws(() => generateReleaseNotes('v1.2.3', cwd), /point at HEAD/)
+  })
+})
+
+test('notes prepend only the matching version highlights and retain commit history', () => {
+  repository((cwd, git) => {
+    git('tag', 'v1.2.3')
+    const directory = join(cwd, 'docs', 'releases')
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'v1.2.4.md'), '## 本次更新\n\n新增测量与回放。\n')
+    writeFileSync(join(directory, 'v1.3.0.md'), '其他版本的说明。\n')
+    git('add', 'docs')
+    git('commit', '--quiet', '-m', 'docs: release highlights')
+    bumpVersion('patch', cwd)
+    const notes = generateReleaseNotes('v1.2.4', cwd)
+    assert.match(notes, /# SerialFlow v1.2.4\n\n## 本次更新\n\n新增测量与回放。/)
+    assert.match(notes, /docs: release highlights/)
+    assert.match(notes, /compare\/v1.2.3\.\.\.v1.2.4/)
+    assert.doesNotMatch(notes, /其他版本的说明/)
   })
 })
 
