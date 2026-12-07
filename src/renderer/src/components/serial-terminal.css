@@ -25,9 +25,7 @@
 }
 
 .terminal-framing-controls {
-  padding: 6px 12px;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
 }
 
 .terminal-framing-controls label,
@@ -172,7 +170,9 @@
   z-index: 40;
   right: 0;
   top: calc(100% + 6px);
-  width: 250px;
+  width: min(380px, calc(100vw - 40px));
+  max-height: min(620px, calc(100vh - 180px));
+  overflow-y: auto;
   display: grid;
   gap: 12px;
   padding: 14px;
@@ -186,6 +186,53 @@
 .serial-terminal-settings select {
   flex: 1;
   min-width: 0;
+}
+
+.serial-terminal-settings fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.serial-terminal-settings legend {
+  padding: 0 5px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.terminal-appearance-settings {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.serial-terminal-settings .terminal-framing-controls {
+  align-items: stretch;
+  flex-direction: column;
+}
+
+.serial-terminal-settings .terminal-command-options small {
+  grid-column: 1 / -1;
+  width: 100%;
+  text-align: left;
+}
+
+.serial-terminal-settings .terminal-command-options {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
+
+.serial-terminal-settings .terminal-command-options select {
+  width: 100%;
+  max-width: none;
+}
+
+.serial-terminal-settings .terminal-command-options select[aria-label='终端命令追加'] {
+  grid-column: 1 / -1;
 }
 
 .serial-terminal-menu {

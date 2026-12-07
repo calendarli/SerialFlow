@@ -92,6 +92,15 @@ export async function checkSerialTerminal(
   )
   await run('document.querySelector("#workspace-tab-terminal").click()')
   await until(() => run('document.querySelector(".xterm-screen")?.clientHeight > 100'), '终端布局')
+  assert.equal(await run('document.querySelector(".serial-terminal-settings").open'), false)
+  assert.equal(
+    await run(`['终端配色', '终端命令格式', '终端命令 CRC', '终端命令追加', '终端分帧方式'].every(label =>
+      document.querySelector('[aria-label="' + label + '"]').closest('.serial-terminal-settings'))`),
+    true,
+    '配置统一放在设置内'
+  )
+  await run('document.querySelector(".serial-terminal-settings summary").click()')
+  assert.equal(await run('document.querySelector(".serial-terminal-settings").open'), true)
   assert.equal(await run('document.querySelectorAll(".sender").length'), 1, '原发送组件保持唯一')
   assert.equal(
     await run(
@@ -148,6 +157,7 @@ export async function checkSerialTerminal(
     '20'
   )
   await setFramingMode('raw')
+  await run('document.querySelector(".serial-terminal-settings summary").click()')
   assert.equal(
     await run(`(() => { const el = document.querySelector('.terminal.xterm');
     const style = getComputedStyle(el); const screen = el.querySelector('.xterm-screen');
@@ -193,11 +203,26 @@ export async function checkSerialTerminal(
   await until(async () => String(await screen()).includes('RIGHT_PORT'), '端口过滤')
   assert(!String(await screen()).includes('WRONG_PORT'))
   await setFramingMode('idle')
+  await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
   writeFileSync(
     join(process.cwd(), '.tmp/ui-smoke/serial-terminal.png'),
     (await window.capturePage()).toPNG()
   )
+  await run('document.querySelector(".serial-terminal-settings summary").click()')
+  assert.equal(await run('document.querySelector(".serial-terminal-settings").open'), true)
+  await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  writeFileSync(
+    join(process.cwd(), '.tmp/ui-smoke/serial-terminal-settings.png'),
+    (await window.capturePage()).toPNG()
+  )
+  await run('document.querySelector(".serial-terminal-settings summary").focus()')
+  key('Escape')
+  await until(
+    () => run('!document.querySelector(".serial-terminal-settings").open'),
+    'Esc 关闭设置'
+  )
   await setFramingMode('raw')
+  await run('document.querySelector(".xterm-helper-textarea").focus()')
 
   // 使用隔离窗口中的剪贴板替身，验证快捷键和右键粘贴而不覆盖用户剪贴板。
   await run(`window.__terminalCopies = []; Object.defineProperty(navigator.clipboard, 'writeText', {configurable:true, value:async text => { window.__terminalCopies.push(text) }});

@@ -10,7 +10,8 @@ import {
 import { useSerialTerminal, type TerminalTransport } from '../use-serial-terminal'
 import { SerialTerminalToolbar } from './SerialTerminalToolbar'
 import { SerialTerminalCommandBar, type TerminalCommandOptions } from './SerialTerminalCommandBar'
-import { SerialTerminalFraming, type TerminalFramingOptions } from './SerialTerminalFraming'
+import type { TerminalFramingOptions } from './SerialTerminalFraming'
+import { SerialTerminalSettings } from './SerialTerminalSettings'
 import './serial-terminal.css'
 
 type Props = TerminalTransport & {
@@ -74,14 +75,19 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         openedPorts={props.openedPorts}
         connected={connected}
         encoding={props.display.encoding}
-        settings={settings}
+        settingsControl={
+          <SerialTerminalSettings
+            settings={settings}
+            onSettingsChange={changeSettings}
+            command={props.command}
+            framing={props.framing}
+          />
+        }
         onPortChange={props.onPortChange}
-        onSettingsChange={changeSettings}
         onCopy={copySelection}
         onPaste={pasteClipboard}
         onClear={clearScreen}
       />
-      <SerialTerminalFraming {...props.framing} />
       <div
         className="serial-terminal-host"
         ref={host}
