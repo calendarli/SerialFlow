@@ -9,6 +9,8 @@ import {
 } from '../terminal-settings'
 import { useSerialTerminal, type TerminalTransport } from '../use-serial-terminal'
 import { SerialTerminalToolbar } from './SerialTerminalToolbar'
+import { SerialTerminalCommandBar, type TerminalCommandOptions } from './SerialTerminalCommandBar'
+import { SerialTerminalFraming, type TerminalFramingOptions } from './SerialTerminalFraming'
 import './serial-terminal.css'
 
 type Props = TerminalTransport & {
@@ -17,6 +19,8 @@ type Props = TerminalTransport & {
   port: string
   display: InteractionDisplay
   onPortChange: (port: string) => void
+  command: TerminalCommandOptions
+  framing: TerminalFramingOptions
 }
 
 /** 组合终端视图、工具栏和上下文菜单，通讯与渲染由适配 Hook 管理。 */
@@ -77,6 +81,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         onPaste={pasteClipboard}
         onClear={clearScreen}
       />
+      <SerialTerminalFraming {...props.framing} />
       <div
         className="serial-terminal-host"
         ref={host}
@@ -125,9 +130,10 @@ export function SerialTerminal(props: Props): React.JSX.Element {
           <button onClick={clearScreen}>清屏</button>
         </div>
       )}
+      <SerialTerminalCommandBar {...props.command} connected={connected} />
       <div className="serial-terminal-hint" role="status">
         {notice ||
-          '设备回显 · Ctrl+C 中断 · Ctrl+Shift+C/V 复制/粘贴 · Ctrl+右键打开菜单 · 不追加 CRC'}
+          '设备回显 · Ctrl+C 中断 · Ctrl+Shift+C/V 复制/粘贴 · Ctrl+右键打开菜单 · 键盘直输不追加 CRC'}
       </div>
     </section>
   )

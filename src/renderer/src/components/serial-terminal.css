@@ -1,5 +1,6 @@
 .serial-terminal-panel {
   --terminal-bg: #1e1e1e;
+  --terminal-fg: #d4d4d4;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -10,6 +11,97 @@
 
 .serial-terminal-panel[data-terminal-theme='light'] {
   --terminal-bg: #fff;
+  --terminal-fg: #202a3a;
+}
+
+.terminal-framing-controls,
+.terminal-command-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.terminal-framing-controls {
+  padding: 6px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.terminal-framing-controls label,
+.terminal-command-options label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.terminal-framing-controls select,
+.terminal-framing-controls input,
+.terminal-command-options select,
+.terminal-command-options button {
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.terminal-framing-controls input {
+  width: 120px;
+}
+
+.terminal-framing-controls input[type='number'] {
+  width: 80px;
+}
+
+.terminal-command-bar {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.terminal-command-input-row {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.terminal-command-input-row textarea {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  min-height: 40px;
+  max-height: 140px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
+  font:
+    13px/20px Consolas,
+    monospace;
+}
+
+.terminal-command-send {
+  align-self: stretch;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--primary);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.terminal-command-send:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .serial-terminal-panel[hidden] {

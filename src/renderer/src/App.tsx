@@ -584,6 +584,14 @@ function App(): React.JSX.Element {
   })
   const autoSendCompletedRef = useRef(0)
   const serialFramerRef = useRef(new SerialFramer())
+  const terminalFrameListener = useRef<Parameters<Window['api']['onData']>[0] | null>(null)
+  /** 将既有分帧管线的输出交给终端，避免建立第二套分帧器。 */
+  const subscribeTerminalFrames = useCallback<Window['api']['onData']>((listener) => {
+    terminalFrameListener.current = listener
+    return () => {
+      if (terminalFrameListener.current === listener) terminalFrameListener.current = null
+    }
+  }, [])
   const framingSignaturesRef = useRef(new Map<string, string>())
   const autoReplyErrorCountsRef = useRef(new Map<number, number>())
   const autoReplyGroupsRef = useRef(autoReplyGroups)
@@ -891,6 +899,7 @@ function App(): React.JSX.Element {
 
   useEffect(() => {
     const processReceivedFrame = (sourcePort: string, bytes: Uint8Array): void => {
+      terminalFrameListener.current?.({ path: sourcePort, chunks: [bytes] })
       let decoder = textDecoders.current.get(sourcePort)
       if (!decoder) {
         decoder = new TextDecoder()
@@ -1235,6 +1244,8 @@ function App(): React.JSX.Element {
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent): void => {
+      // 已被终端处理的按键不再触发发送栏快捷键，避免一次按键发送两次。
+      if (event.defaultPrevented) return
       if (event.ctrlKey && event.key === 'Enter') {
         event.preventDefault()
         void triggerSend()
@@ -1730,7 +1741,7 @@ function App(): React.JSX.Element {
             </nav>
             {terminalVisited && (
               <SerialTerminal
-                subscribeData={window.api.onData}
+                subscribeData={subscribeTerminalFrames}
                 subscribeStatus={window.api.onStatus}
                 active={workspaceTab === 'terminal'}
                 openedPorts={openedPortList}
@@ -1738,6 +1749,30 @@ function App(): React.JSX.Element {
                 onPortChange={setSendPort}
                 display={interactionDisplay}
                 onInput={(port, bytes) => sendCommandData(bytesToHex(bytes), true, null, port)}
+                command={{
+                  text: sendText,
+                  hex: sendHex,
+                  crcEnabled: sendCrcEnabled,
+                  crcMode: sendCrcMode,
+                  lineEnding: sendLineEnding,
+                  onTextChange: setSendText,
+                  onHexChange: changeSendMode,
+                  onCrcEnabledChange: setSendCrcEnabled,
+                  onCrcModeChange: setSendCrcMode,
+                  onLineEndingChange: setSendLineEnding,
+                  onSend: () => send()
+                }}
+                framing={{
+                  value:
+                    (serialConfigs.find((config) => config.path === sendPort) ?? serialConfigs[0])
+                      ?.framing ?? defaultSerialFraming,
+                  onChange: updateReceiveFraming,
+                  onFixedLengthChange: (length) => {
+                    const config =
+                      serialConfigs.find((item) => item.path === sendPort) ?? serialConfigs[0]
+                    if (config) updateReceiveFixedLength(config.id, length)
+                  }
+                }}
               />
             )}
             {xyVisited && (

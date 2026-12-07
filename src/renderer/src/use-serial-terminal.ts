@@ -163,7 +163,7 @@ export function useSerialTerminal(props: Options): TerminalController {
     const offData = subscribeData(({ path, chunks }) => {
       const current = latest.current
       if (path !== current.port || !current.connected) return
-      // 不经过协议分帧，也不受日志 ASCII/HEX 或条件暂停影响。
+      // 显示上层交付的数据帧，不受日志 ASCII/HEX 或条件暂停影响。
       for (const chunk of chunks)
         term.write(decoder.current.decode(path, chunk, current.display.encoding))
     })

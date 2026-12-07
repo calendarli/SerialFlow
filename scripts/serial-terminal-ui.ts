@@ -48,6 +48,10 @@ export async function checkSerialTerminal(
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode: character })
     }
   }
+  /** 操作终端独立分帧视图，验证与数据收发页面共享业务配置。 */
+  const setFramingMode = (mode: string): Promise<unknown> =>
+    run(`(() => { const el = document.querySelector('[aria-label="终端分帧方式"]');
+      el.value = ${JSON.stringify(mode)}; el.dispatchEvent(new Event('change', {bubbles:true})); })()`)
 
   assert.deepEqual(
     await run(
@@ -88,6 +92,62 @@ export async function checkSerialTerminal(
   )
   await run('document.querySelector("#workspace-tab-terminal").click()')
   await until(() => run('document.querySelector(".xterm-screen")?.clientHeight > 100'), '终端布局')
+  assert.equal(await run('document.querySelectorAll(".sender").length'), 1, '原发送组件保持唯一')
+  assert.equal(
+    await run(
+      'document.querySelector(".sender").getBoundingClientRect().height === 0 && document.querySelector(".terminal-command-bar").getBoundingClientRect().height > 0'
+    ),
+    true
+  )
+  const terminalSendStart = received().length
+  await run('document.querySelector(".terminal-command-send").click()')
+  await until(
+    () => received().length >= terminalSendStart + logBytes.length,
+    '终端发送栏 ASCII/CRC/换行'
+  )
+  assert.deepEqual(received().subarray(terminalSendStart), Buffer.from(logBytes))
+  await run('document.querySelector("[aria-label=终端命令格式]").click()')
+  await run(`(() => { const input = document.querySelector('[aria-label="终端命令"]');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '41 42');
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    const ending = document.querySelector('[aria-label="终端命令追加"]'); ending.value = ''; ending.dispatchEvent(new Event('change', {bubbles:true})); })()`)
+  const hexSendStart = received().length
+  const hexBytes = appendCrc(Uint8Array.from([65, 66]), 'modbus')
+  await run('document.querySelector("[aria-label=终端命令]").focus()')
+  key('Return')
+  await until(() => received().length >= hexSendStart + hexBytes.length, '终端发送栏 HEX/CRC')
+  assert.deepEqual(received().subarray(hexSendStart), Buffer.from(hexBytes))
+  await run('document.querySelector("#workspace-tab-interaction").click()')
+  assert.equal(await run('document.querySelector(".sender textarea").value'), '41 42')
+  assert.equal(await run('document.querySelector(".send-crc-toggle input").checked'), true)
+  await run('document.querySelector("#workspace-tab-terminal").click()')
+  await run('document.querySelector("[aria-label=终端命令格式]").click()')
+  await run(
+    'Array.from(document.querySelectorAll(".serial-terminal-toolbar button")).find(el => el.textContent === "清屏").click()'
+  )
+
+  await setFramingMode('fixed')
+  await run(`(() => { const el = document.querySelector('[aria-label="终端每帧字节数"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '4'); el.dispatchEvent(new Event('input', {bubbles:true})); })()`)
+  send('FR')
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  assert(!String(await screen()).includes('FR'), '终端必须等待完整帧')
+  send('AM')
+  await until(async () => String(await screen()).includes('FRAM'), '共用固定长度分帧')
+  await setFramingMode('idle')
+  await run(`(() => { const el = document.querySelector('[aria-label="终端空闲时间"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '20'); el.dispatchEvent(new Event('input', {bubbles:true})); })()`)
+  send('IDLE')
+  await until(async () => String(await screen()).includes('IDLE'), '空闲超时分帧')
+  assert.equal(
+    await run('document.querySelector("#receive-framing-settings .framing-mode select").value'),
+    'idle'
+  )
+  assert.equal(
+    await run('document.querySelector("#receive-framing-settings .framing-parameter input").value'),
+    '20'
+  )
+  await setFramingMode('raw')
   assert.equal(
     await run(`(() => { const el = document.querySelector('.terminal.xterm');
     const style = getComputedStyle(el); const screen = el.querySelector('.xterm-screen');
@@ -132,10 +192,12 @@ export async function checkSerialTerminal(
   send('RIGHT_PORT')
   await until(async () => String(await screen()).includes('RIGHT_PORT'), '端口过滤')
   assert(!String(await screen()).includes('WRONG_PORT'))
+  await setFramingMode('idle')
   writeFileSync(
     join(process.cwd(), '.tmp/ui-smoke/serial-terminal.png'),
     (await window.capturePage()).toPNG()
   )
+  await setFramingMode('raw')
 
   // 使用隔离窗口中的剪贴板替身，验证快捷键和右键粘贴而不覆盖用户剪贴板。
   await run(`window.__terminalCopies = []; Object.defineProperty(navigator.clipboard, 'writeText', {configurable:true, value:async text => { window.__terminalCopies.push(text) }});
