@@ -7,12 +7,14 @@ import { Clock3, Pause, ChevronDown, ChevronRight } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { InteractionEntry, SerialConfig } from '../types'
-import { formatFirmwareTraffic, isReadableFirmwareTraffic } from '../firmware-traffic-display'
+import { isReadableFirmwareTraffic } from '../firmware-traffic-display'
+import { formatInteractionEntry } from '../interaction-display'
 
 type SearchDirection = 'up' | 'down' | null
 type ContextMenu = { x: number; y: number; entry: InteractionEntry | null }
 
 type Props = {
+  active: boolean
   configs: SerialConfig[]
   onFramingChange: (patch: Partial<GlobalSerialFraming>) => void
   onFixedLengthChange: (id: number, length: number) => void
@@ -77,10 +79,7 @@ const InteractionRow = memo(function InteractionRow({
 
 export function ReceivePanel(props: Props): React.JSX.Element {
   const entryText = useCallback(
-    (entry: InteractionEntry) =>
-      entry.kind === 'firmware-wire' && entry.rawHex
-        ? formatFirmwareTraffic(entry.rawHex, props.rxHex, props.display.encoding)
-        : entry.text,
+    (entry: InteractionEntry) => formatInteractionEntry(entry, props.rxHex, props.display.encoding),
     [props.rxHex, props.display.encoding]
   )
   const visibleEntries = useMemo(
@@ -159,6 +158,7 @@ export function ReceivePanel(props: Props): React.JSX.Element {
   useEffect(() => {
     const closeMenu = (): void => setMenu(null)
     const openWithShortcut = (event: KeyboardEvent): void => {
+      if (!props.active) return
       if (event.ctrlKey && event.key.toLowerCase() === 'f') {
         event.preventDefault()
         setSearchOpen(true)
@@ -173,7 +173,7 @@ export function ReceivePanel(props: Props): React.JSX.Element {
       window.removeEventListener('blur', closeMenu)
       window.removeEventListener('keydown', openWithShortcut)
     }
-  }, [])
+  }, [props.active])
 
   const openContextMenu = useCallback(
     (event: React.MouseEvent, entry: InteractionEntry | null): void => {
@@ -295,7 +295,7 @@ export function ReceivePanel(props: Props): React.JSX.Element {
           </button>
         </div>
         <div className="head-tools">
-          <div className="receive-display-toggles" role="group" aria-label="接收显示选项">
+          <div className="receive-display-toggles" role="group" aria-label="收发显示选项">
             <InteractionSettings
               display={props.display}
               onDisplayChange={props.onDisplayChange}
@@ -311,7 +311,7 @@ export function ReceivePanel(props: Props): React.JSX.Element {
               className="receive-display-toggle receive-format-toggle"
               aria-pressed={props.rxHex}
               title={props.rxHex ? '当前为 Hex，点击切换为 ASCII' : '当前为 ASCII，点击切换为 Hex'}
-              aria-label={props.rxHex ? '接收格式 Hex，切换为 ASCII' : '接收格式 ASCII，切换为 Hex'}
+              aria-label={props.rxHex ? '收发格式 Hex，切换为 ASCII' : '收发格式 ASCII，切换为 Hex'}
               onClick={() => props.onRxHexChange(!props.rxHex)}
             >
               {props.rxHex ? 'Hex' : 'ASCII'}

@@ -2,7 +2,7 @@
   "name": "serialflow",
   "productName": "SerialFlow",
   "desktopName": "io.github.calendarli.serialflow.desktop",
-  "version": "3.10.0",
+  "version": "3.11.0",
   "description": "高速串口数据调试与自动化交互工具",
   "main": "./out/main/index.js",
   "author": "calendarli",
@@ -42,6 +42,8 @@
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "electron-updater": "^6.8.9",
     "serialport": "^13.0.0"
   },

@@ -128,6 +128,10 @@ bun run test:ui:updates
 
 ## 构建与打包
 
+`bun run test:ui:remote` 同时验证交互式终端 TAB、ANSI 显示、键盘原始字节、CRC/换行隔离、设备回显、密码无本地回显、后台接收、端口过滤和清屏。使用本机 TCP 回环和真实 Electron 界面，不代表物理串口已验证；截图位于 `.tmp/ui-smoke/serial-terminal.png`。
+
+终端入口由 `App.tsx` 注入既有收发订阅和 `sendCommandData()`；`SerialTerminal.tsx` 组合视图与菜单，`SerialTerminalToolbar.tsx` 仅负责工具栏，`use-serial-terminal.ts` 管理 xterm 生命周期和输入映射。编码与跨包解码复用 `serial-utils.ts` 和 `InteractionTextDecoder`，不另建串口连接或发送协议。终端偏好集中在 `terminal-settings.ts`。
+
 Linux 图标由 `build/icon-v3.png` 提供，运行时资源为 `resources/icon-v3.png`。DEB 桌面入口使用 `/opt/SerialFlow/resources/icon.png` 的绝对路径，避免旧主题缓存导致默认齿轮图标；该文件由 `linux.extraResources` 安装。修改产品名、安装路径或资源位置时同步此路径。AppImage / Snap 保留主题图标名称，以支持可移动安装。运行 `bun test tests/linux-desktop.test.ts` 检查生成的桌面入口；Linux 实机还需安装 DEB，检查应用菜单、桌面快捷方式和运行中窗口图标，分别验证 X11 / Wayland。
 
 | 命令                          | 输出目标                              |

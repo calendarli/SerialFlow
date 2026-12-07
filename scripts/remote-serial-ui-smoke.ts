@@ -7,6 +7,7 @@ import * as path from 'node:path'
 import assert from 'node:assert/strict'
 import NodeModule, { createRequire } from 'node:module'
 import { checkMultilineInteraction } from './interaction-multiline-ui'
+import { checkSerialTerminal } from './serial-terminal-ui'
 
 const root = process.cwd()
 const moduleRequire = createRequire(path.join(root, 'package.json'))
@@ -58,13 +59,16 @@ const deadline = setTimeout(() => {
 app.whenReady().then(async () => {
   const peers = new Set<Socket>()
   let received = Buffer.alloc(0)
+  let echoEnabled = true
   const server = createServer((peer) => {
     peers.add(peer)
     peer.on('close', () => peers.delete(peer))
+    // 回环服务不保留半关闭会话，避免 Windows 延迟回收测试连接。
+    peer.on('end', () => peer.destroy())
     peer.on('error', () => {})
     peer.on('data', (data) => {
       received = Buffer.concat([received, data])
-      peer.write(data)
+      if (echoEnabled) peer.write(data)
     })
     peer.write('READY\n')
   })
@@ -76,6 +80,8 @@ app.whenReady().then(async () => {
     const endpoint = `tcp://127.0.0.1:${address.port}`
     await until(() => BrowserWindow.getAllWindows().length)
     const window = BrowserWindow.getAllWindows()[0]
+    // 为多行搜索与终端网格提供固定视口，避免宿主小屏幕裁掉断言目标。
+    window.setSize(1600, 1000)
     window.setOpacity(0)
     window.setSkipTaskbar(true)
     window.showInactive()
@@ -142,14 +148,31 @@ app.whenReady().then(async () => {
     await checkMultilineInteraction(window, (text) => {
       for (const peer of peers) peer.write(text)
     })
+    await checkSerialTerminal(
+      window,
+      (text) => {
+        for (const peer of peers) peer.write(text)
+      },
+      () => received,
+      (enabled) => {
+        echoEnabled = enabled
+      }
+    )
     for (const peer of peers) peer.end()
     await until(() => run('!document.querySelector(".serial-profile.open")'))
     assert.deepEqual(await run('window.api.getOpenedPortPaths()'), [])
     await until(() => run('document.body.textContent.includes("连接已断开")'))
     await run('document.querySelector(".app-error-close").click()')
     await until(() => run('!document.querySelector(".app-error-dialog")'))
+    await run('document.querySelector("#workspace-tab-terminal").click()')
+    await until(() => run('document.querySelector(".xterm-helper-textarea")?.readOnly === true'))
+    await run('document.querySelector("#workspace-tab-interaction").click()')
     await run('document.querySelector(".serial-profile .connect").click()')
     await until(() => run('Boolean(document.querySelector(".serial-profile.open"))'))
+    await until(() => run('!document.querySelector(".serial-profile .connect").disabled'))
+    await run('document.querySelector("#workspace-tab-terminal").click()')
+    await until(() => run('document.querySelector(".xterm-helper-textarea")?.readOnly === false'))
+    await run('document.querySelector("#workspace-tab-interaction").click()')
     await run('document.querySelector(".serial-profile .connect").click()')
     await until(() => run('!document.querySelector(".serial-profile.open")'))
     await until(() => peers.size === 0)

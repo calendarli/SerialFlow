@@ -16,6 +16,7 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { ReceivePanel } from './components/ReceivePanel'
 import { PlotPanel } from './components/PlotPanel'
 import { LissajousPanel } from './components/LissajousPanel'
+import { SerialTerminal } from './components/SerialTerminal'
 import { PlotStore } from './plot-store'
 import { ModbusPanel } from './components/ModbusPanel'
 import { AutoReplyPanel } from './components/AutoReplyPanel'
@@ -538,7 +539,8 @@ function App(): React.JSX.Element {
     'serial' | 'pairs' | 'commands' | 'rules' | 'modbus' | 'about'
   >('serial')
   const serialPairs = useSerialPairs(sideTab === 'pairs')
-  const [workspaceTab, setWorkspaceTab] = useState<'interaction' | 'xy'>('interaction')
+  const [workspaceTab, setWorkspaceTab] = useState<'interaction' | 'terminal' | 'xy'>('interaction')
+  const [terminalVisited, setTerminalVisited] = useState(false)
   const [xyVisited, setXYVisited] = useState(false)
   const [rxCommunicationCount, setRxCommunicationCount] = useState(0)
   const [txCommunicationCount, setTxCommunicationCount] = useState(0)
@@ -807,10 +809,11 @@ function App(): React.JSX.Element {
         queueInteraction(
           'tx',
           targetPort,
-          effectiveHex || crcMode
-            ? bytesToHex(bytes)
-            : new TextDecoder(interactionDisplay.encoding).decode(bytes),
-          bytes.length
+          new TextDecoder(interactionDisplay.encoding).decode(bytes),
+          bytes.length,
+          true,
+          undefined,
+          bytesToHex(bytes)
         )
         setMessage(`已通过 ${targetPort} 发送 ${bytes.length} 字节`)
         return true
@@ -1037,11 +1040,10 @@ function App(): React.JSX.Element {
         bytes,
         interactionDisplay.encoding
       )
-      const rendered = rxHex ? `${chunkHex} ` : displayText
       queueInteraction(
         'rx',
         sourcePort,
-        rendered,
+        displayText,
         bytes.length,
         !receivePausedRef.current,
         text,
@@ -1110,7 +1112,6 @@ function App(): React.JSX.Element {
     compiledRules,
     paused,
     queueInteraction,
-    rxHex,
     serialConfigs,
     send,
     sendPort,
@@ -1670,16 +1671,18 @@ function App(): React.JSX.Element {
               onKeyDown={(event) => {
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
                 event.preventDefault()
+                const tabs = ['interaction', 'terminal', 'xy'] as const
                 const next =
                   event.key === 'Home'
                     ? 'interaction'
                     : event.key === 'End'
                       ? 'xy'
-                      : workspaceTab === 'xy'
-                        ? 'interaction'
-                        : 'xy'
+                      : tabs[
+                          (tabs.indexOf(workspaceTab) + (event.key === 'ArrowRight' ? 1 : 2)) % 3
+                        ]
                 setWorkspaceTab(next)
                 if (next === 'xy') setXYVisited(true)
+                if (next === 'terminal') setTerminalVisited(true)
                 event.currentTarget
                   .querySelector<HTMLButtonElement>(`#workspace-tab-${next}`)
                   ?.focus()
@@ -1699,6 +1702,20 @@ function App(): React.JSX.Element {
               <button
                 type="button"
                 role="tab"
+                id="workspace-tab-terminal"
+                aria-controls="workspace-terminal"
+                aria-selected={workspaceTab === 'terminal'}
+                tabIndex={workspaceTab === 'terminal' ? 0 : -1}
+                onClick={() => {
+                  setWorkspaceTab('terminal')
+                  setTerminalVisited(true)
+                }}
+              >
+                交互式终端
+              </button>
+              <button
+                type="button"
+                role="tab"
                 id="workspace-tab-xy"
                 aria-controls="workspace-xy"
                 aria-selected={workspaceTab === 'xy'}
@@ -1711,6 +1728,18 @@ function App(): React.JSX.Element {
                 李萨如曲线
               </button>
             </nav>
+            {terminalVisited && (
+              <SerialTerminal
+                subscribeData={window.api.onData}
+                subscribeStatus={window.api.onStatus}
+                active={workspaceTab === 'terminal'}
+                openedPorts={openedPortList}
+                port={sendPort}
+                onPortChange={setSendPort}
+                display={interactionDisplay}
+                onInput={(port, bytes) => sendCommandData(bytesToHex(bytes), true, null, port)}
+              />
+            )}
             {xyVisited && (
               <LissajousPanel
                 active={workspaceTab === 'xy'}
@@ -1736,6 +1765,7 @@ function App(): React.JSX.Element {
                   embedded
                 />
                 <ReceivePanel
+                  active={workspaceTab === 'interaction'}
                   configs={serialConfigs}
                   onFramingChange={updateReceiveFraming}
                   onFixedLengthChange={updateReceiveFixedLength}

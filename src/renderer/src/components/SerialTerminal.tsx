@@ -1,0 +1,134 @@
+import { useEffect, useState } from 'react'
+import '@xterm/xterm/css/xterm.css'
+import type { InteractionDisplay } from '../interaction-settings'
+import {
+  loadTerminalSettings,
+  normalizeTerminalSettings,
+  terminalSettingsKey,
+  type TerminalSettings
+} from '../terminal-settings'
+import { useSerialTerminal, type TerminalTransport } from '../use-serial-terminal'
+import { SerialTerminalToolbar } from './SerialTerminalToolbar'
+import './serial-terminal.css'
+
+type Props = TerminalTransport & {
+  active: boolean
+  openedPorts: string[]
+  port: string
+  display: InteractionDisplay
+  onPortChange: (port: string) => void
+}
+
+/** 组合终端视图、工具栏和上下文菜单，通讯与渲染由适配 Hook 管理。 */
+export function SerialTerminal(props: Props): React.JSX.Element {
+  const [settings, setSettings] = useState(loadTerminalSettings)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const connected = props.openedPorts.includes(props.port)
+  const {
+    host,
+    notice,
+    copySelection,
+    pasteClipboard,
+    clearScreen: clearTerminal,
+    selectAll
+  } = useSerialTerminal({ ...props, connected, settings })
+  /** 更新终端偏好并维持有效值。 */
+  const changeSettings = (patch: Partial<TerminalSettings>): void => {
+    setSettings((current) => normalizeTerminalSettings({ ...current, ...patch }))
+  }
+
+  useEffect(() => {
+    localStorage.setItem(terminalSettingsKey, JSON.stringify(settings))
+  }, [settings])
+
+  useEffect(() => {
+    const close = (): void => setMenu(null)
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('blur', close)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('blur', close)
+    }
+  }, [])
+
+  /** 清屏后同步关闭本地操作菜单。 */
+  const clearScreen = (): void => {
+    clearTerminal()
+    setMenu(null)
+  }
+  return (
+    <section
+      id="workspace-terminal"
+      role="tabpanel"
+      aria-labelledby="workspace-tab-terminal"
+      className="serial-terminal-panel"
+      data-terminal-theme={settings.theme}
+      hidden={!props.active}
+    >
+      <SerialTerminalToolbar
+        port={props.port}
+        openedPorts={props.openedPorts}
+        connected={connected}
+        encoding={props.display.encoding}
+        settings={settings}
+        onPortChange={props.onPortChange}
+        onSettingsChange={changeSettings}
+        onCopy={copySelection}
+        onPaste={pasteClipboard}
+        onClear={clearScreen}
+      />
+      <div
+        className="serial-terminal-host"
+        ref={host}
+        onContextMenuCapture={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          if (settings.rightClickPaste && !event.ctrlKey && !event.shiftKey) void pasteClipboard()
+          else
+            setMenu({
+              x: Math.min(event.clientX, window.innerWidth - 150),
+              y: Math.min(event.clientY, window.innerHeight - 130)
+            })
+        }}
+      />
+      {menu && props.active && (
+        <div
+          className="context-menu serial-terminal-menu"
+          style={{ left: menu.x, top: menu.y }}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              void copySelection()
+              setMenu(null)
+            }}
+          >
+            复制选中
+          </button>
+          <button
+            disabled={!connected}
+            onClick={() => {
+              void pasteClipboard()
+              setMenu(null)
+            }}
+          >
+            粘贴
+          </button>
+          <button
+            onClick={() => {
+              selectAll()
+              setMenu(null)
+            }}
+          >
+            全选
+          </button>
+          <button onClick={clearScreen}>清屏</button>
+        </div>
+      )}
+      <div className="serial-terminal-hint" role="status">
+        {notice ||
+          '设备回显 · Ctrl+C 中断 · Ctrl+Shift+C/V 复制/粘贴 · Ctrl+右键打开菜单 · 不追加 CRC'}
+      </div>
+    </section>
+  )
+}

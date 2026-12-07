@@ -23,6 +23,7 @@ export default function Manual(): React.JSX.Element {
             <a href="#serial">串口配置</a>
             <a href="#remote-serial">ser2net 远程串口</a>
             <a href="#interaction">数据交互</a>
+            <a href="#terminal">交互式终端</a>
             <a href="#plot">实时曲线</a>
             <a href="#lissajous">李萨如曲线</a>
             <a href="#send">数据发送</a>
@@ -180,7 +181,8 @@ export default function Manual(): React.JSX.Element {
             <h3>显示控制</h3>
             <ul>
               <li>
-                <strong>接收 HEX：</strong>以十六进制字节显示接收数据；关闭时按文本显示。
+                <strong>ASCII / HEX：</strong>同时切换已有收发记录。HEX 显示实际收发的完整字节（包括
+                CRC），ASCII 按文本显示；发送区的输入格式和 CRC 开关不会强制改变日志格式。
               </li>
               <li>
                 <strong>时间戳：</strong>显示每条交互记录的接收或发送时间。
@@ -211,6 +213,40 @@ export default function Manual(): React.JSX.Element {
               启用后选择 ASCII 或
               HEX，输入完整匹配条件。当收到的数据帧满足条件时，软件自动暂停后续接收显示。正则模式适合匹配变化字段。
             </p>
+          </article>
+
+          <article id="terminal" data-title="交互式终端 Linux 登录 ANSI 回显 TAB">
+            <h2>交互式终端</h2>
+            <p>
+              顶部 TAB 顺序为“数据收发 → 交互式终端 →
+              李萨如曲线”。默认进入数据收发；终端是可选视图，选择已打开的本地或远程串口后，点击终端直接输入。
+            </p>
+            <ul>
+              <li>
+                采用参考 MobaXterm 的深色终端和 ANSI
+                配色，可切换浅色、调整字号。支持光标移动、方向键、Tab、Ctrl+C 和粘贴。Enter 默认发送
+                CR，可在终端设置中改为 CRLF 或 LF；Backspace 可选 DEL (7F) 或 BS (08)。键盘输入采用
+                UTF-8，不附加 CRC 或发送区设置的换行。
+              </li>
+              <li>
+                只显示设备回显，不在本地重复显示输入；密码是否回显由设备决定。Ctrl+C
+                发给设备；Ctrl+Shift+C/V 或 Ctrl+Insert/Shift+Insert
+                用于复制/粘贴，也可使用工具栏按钮。默认选中自动复制、右键粘贴，均可在设置中关闭；Ctrl/Shift+右键打开复制、粘贴、全选和清屏菜单。
+              </li>
+              <li>
+                终端接收原始数据流，不等待协议分帧，不受日志
+                HEX、时间戳或条件暂停影响；普通收发记录仍保留。
+              </li>
+              <li>
+                首次启用后开始显示终端数据。切换顶部 TAB
+                保留屏幕并继续接收，后台终端不发送输入；切换端口或文本编码会清空终端，最多保留 5000
+                行回滚记录。
+              </li>
+              <li>
+                “清屏”仅重置终端显示，不向设备发送清屏命令。未连接时禁止输入；重新连接后可继续操作。首次打开没有提示时，可按
+                Enter 请求设备回显。终端偏好保存在本机；串口终端调整尺寸不会向远端发送窗口尺寸协议。
+              </li>
+            </ul>
           </article>
 
           <article
