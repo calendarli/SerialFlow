@@ -86,8 +86,30 @@ app.whenReady().then(async () => {
     window.setSkipTaskbar(true)
     window.showInactive()
     const run = (source: string): Promise<unknown> => window.webContents.executeJavaScript(source)
+    /** 未连接时，即使点击或清屏也不能获得输入焦点或绘制光标。 */
+    const checkDisconnectedCursor = async (): Promise<void> => {
+      await until(() => run('document.querySelector(".xterm-helper-textarea")?.disabled === true'))
+      await run(`document.querySelector('.xterm-helper-textarea').focus();
+        Array.from(document.querySelectorAll('.serial-terminal-toolbar button')).find(el => el.textContent === '清屏').click()`)
+      await run(
+        'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+      )
+      assert.equal(
+        await run('document.activeElement?.classList.contains("xterm-helper-textarea")'),
+        false
+      )
+      assert.equal(
+        await run(
+          'Boolean(document.querySelector(".xterm-cursor-block, .xterm-cursor-outline, .xterm-cursor-bar, .xterm-cursor-underline"))'
+        ),
+        false
+      )
+    }
     await until(() => run('Boolean(document.querySelector(".serial-profile .connect"))'))
     assert.deepEqual(await run('window.api.listPorts()'), [])
+    await run('document.querySelector("#workspace-tab-terminal").click()')
+    await checkDisconnectedCursor()
+    await run('document.querySelector("#workspace-tab-interaction").click()')
     await run(
       `(() => { const select = document.querySelector('[aria-label="串口组 1 连接方式"]'); select.value = 'tcp'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`
     )
@@ -166,12 +188,31 @@ app.whenReady().then(async () => {
     await until(() => run('!document.querySelector(".app-error-dialog")'))
     await run('document.querySelector("#workspace-tab-terminal").click()')
     await until(() => run('document.querySelector(".xterm-helper-textarea")?.readOnly === true'))
+    await checkDisconnectedCursor()
+    fs.writeFileSync(
+      path.join(output, 'serial-terminal-disconnected.png'),
+      (await window.capturePage()).toPNG()
+    )
     await run('document.querySelector("#workspace-tab-interaction").click()')
     await run('document.querySelector(".serial-profile .connect").click()')
     await until(() => run('Boolean(document.querySelector(".serial-profile.open"))'))
     await until(() => run('!document.querySelector(".serial-profile .connect").disabled'))
     await run('document.querySelector("#workspace-tab-terminal").click()')
     await until(() => run('document.querySelector(".xterm-helper-textarea")?.readOnly === false'))
+    await run('document.querySelector(".xterm-helper-textarea").focus()')
+    // 隔离窗口不抢前台焦点，通过真实按键验证重连后的输入和光标恢复。
+    const reconnectStart = received.length
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'x' })
+    window.webContents.sendInputEvent({ type: 'char', keyCode: 'x' })
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'x' })
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
+    await until(() => received.length === reconnectStart + 3)
+    assert.deepEqual(received.subarray(reconnectStart), Buffer.from('x\r\n'))
+    await until(() =>
+      run('Boolean(document.querySelector(".xterm-cursor-block, .xterm-cursor-outline"))')
+    )
+    assert.equal(await run('document.querySelector(".xterm-helper-textarea").disabled'), false)
     await run('document.querySelector("#workspace-tab-interaction").click()')
     await run('document.querySelector(".serial-profile .connect").click()')
     await until(() => run('!document.querySelector(".serial-profile.open")'))

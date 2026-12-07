@@ -83,7 +83,9 @@ export function useSerialTerminal(props: Options): TerminalController {
     // 切换端口或编码时重建解析器，同时丢弃旧端口尚未解析的异步输出。
     decoder.current.clear(props.port)
     const term = new Terminal({
-      cursorBlink: true,
+      cursorBlink: false,
+      cursorInactiveStyle: 'none',
+      disableStdin: true,
       scrollback: 5000,
       screenReaderMode: true,
       // 保留设备的 CR/LF 和 ANSI 语义，避免额外本地回显泄露密码。
@@ -95,6 +97,7 @@ export function useSerialTerminal(props: Options): TerminalController {
     term.loadAddon(fitAddon)
     term.open(element)
     term.textarea?.setAttribute('aria-label', '串口终端输入')
+    if (term.textarea) term.textarea.disabled = true
     let pending = Promise.resolve()
     let disposed = false
 
@@ -210,7 +213,10 @@ export function useSerialTerminal(props: Options): TerminalController {
     const term = terminal.current
     if (!term) return
     const dark = settings.theme === 'dark'
+    const inputEnabled = props.active && connected
     term.options = {
+      cursorBlink: inputEnabled,
+      cursorInactiveStyle: inputEnabled ? 'outline' : 'none',
       fontSize: settings.fontSize,
       fontFamily: `"${props.display.rx.font}", monospace`,
       theme: {
@@ -236,11 +242,14 @@ export function useSerialTerminal(props: Options): TerminalController {
         brightWhite: '#ffffff',
         selectionBackground: dark ? '#515c70' : '#608bdf66'
       },
-      disableStdin: !props.active || !connected
+      disableStdin: !inputEnabled
     }
+    // disableStdin 只阻止发送；同时禁用输入焦点，避免断开后点击或清屏又显示光标。
+    if (term.textarea) term.textarea.disabled = !inputEnabled
+    if (!inputEnabled) term.blur()
     if (props.active) {
       fit.current?.fit()
-      term.focus()
+      if (inputEnabled) term.focus()
     }
   }, [props.active, connected, props.display, props.port, settings.theme, settings.fontSize])
 
