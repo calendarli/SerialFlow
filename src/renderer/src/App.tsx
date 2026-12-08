@@ -786,7 +786,7 @@ function App(): React.JSX.Element {
 
   const send = useCallback(
     async (override?: {
-      text: string
+      data: string | Uint8Array
       hex: boolean
       crcMode?: CrcMode | null
       targetPort?: string
@@ -797,9 +797,9 @@ function App(): React.JSX.Element {
         return false
       }
       try {
-        const source = override?.text ?? sendText
+        const source = override?.data ?? sendText
         const effectiveHex = override?.hex ?? sendHex
-        let bytes = encodeSerialData(source, effectiveHex)
+        let bytes = typeof source === 'string' ? encodeSerialData(source, effectiveHex) : source
         if (!override && sendLineEnding) {
           const suffix = new TextEncoder().encode(sendLineEnding)
           const merged = new Uint8Array(bytes.length + suffix.length)
@@ -808,7 +808,7 @@ function App(): React.JSX.Element {
           bytes = merged
         }
         const crcMode = override ? override.crcMode : sendCrcEnabled ? sendCrcMode : null
-        if (crcMode) bytes = appendCrc(bytes, crcMode)
+        if (crcMode) bytes = appendCrc(bytes, crcMode, effectiveHex ? 'hex' : 'ascii')
         if (!bytes.length) {
           showProblem('发送内容不能为空；如需发送换行，请启用“加回车换行”')
           return false
@@ -849,8 +849,12 @@ function App(): React.JSX.Element {
     sendRef.current = send
   }, [send])
   const sendCommandData = useCallback(
-    (text: string, hex: boolean, crcMode?: CrcMode | null, targetPort?: string): Promise<boolean> =>
-      sendRef.current({ text, hex, crcMode, targetPort }),
+    (
+      data: string | Uint8Array,
+      hex: boolean,
+      crcMode?: CrcMode | null,
+      targetPort?: string
+    ): Promise<boolean> => sendRef.current({ data, hex, crcMode, targetPort }),
     []
   )
 
@@ -1010,7 +1014,7 @@ function App(): React.JSX.Element {
                   .replace(/\\r/g, '\r')
                   .replace(/\\n/g, '\n')
                 void send({
-                  text: reply,
+                  data: reply,
                   hex: rule.hex,
                   targetPort: rule.targetPort || sourcePort
                 }).catch((cause) => showError(cause, `自动回复“${rule.name}”发送失败`))
@@ -1037,7 +1041,7 @@ function App(): React.JSX.Element {
             )
               .replace(/\\r/g, '\r')
               .replace(/\\n/g, '\n')
-            void send({ text: reply, hex: rule.hex, targetPort: rule.targetPort || sourcePort })
+            void send({ data: reply, hex: rule.hex, targetPort: rule.targetPort || sourcePort })
           }
           break
         }

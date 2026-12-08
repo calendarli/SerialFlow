@@ -59,15 +59,28 @@ export async function checkSerialTerminal(
     ),
     ['数据收发', '交互式终端', '李萨如曲线']
   )
-  // 故意开启普通发送区的 CRC 和换行，确认终端路径不继承这些设置。
+  // 通过发送栏验证设备命令，两个逗号均参与 XMODEM 校验。
   await run(`document.querySelector('.send-crc-toggle input').click();
+    (() => { const select = document.querySelector('.crc-select'); select.value = 'xmodem'; select.dispatchEvent(new Event('change', {bubbles:true}));
+    const ending = document.querySelector('.line-ending-select'); ending.value = ''; ending.dispatchEvent(new Event('change', {bubbles:true}));
+    const input = document.querySelector('.sender textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'GET(DEV_NAME),,');
+    input.dispatchEvent(new Event('input', {bubbles:true})); })()`)
+  const commandStart = received().length
+  const commandBytes = Buffer.from('GET(DEV_NAME),,BEF8')
+  await run('document.querySelector(".send-button").click()')
+  await until(() => received().length >= commandStart + commandBytes.length, 'ASCII 追加 BEF8')
+  assert.deepEqual(received().subarray(commandStart), commandBytes)
+
+  // 切换算法并开启换行，确认终端键盘直输不继承这些设置。
+  await run(`(() => { const select = document.querySelector('.crc-select'); select.value = 'modbus'; select.dispatchEvent(new Event('change', {bubbles:true})); })();
     (() => { const select = document.querySelector('.line-ending-select'); select.value = ${JSON.stringify('\r\n')}; select.dispatchEvent(new Event('change', {bubbles:true})); })()`)
   await run(`document.querySelector('[aria-label="清空交互记录"]').click();
     (() => { const input = document.querySelector('.sender textarea');
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'ubuntu');
     input.dispatchEvent(new Event('input', {bubbles:true})); })()`)
   const logStart = received().length
-  const logBytes = appendCrc(new TextEncoder().encode('ubuntu\r\n'), 'modbus')
+  const logBytes = new TextEncoder().encode('ubuntu\r\nC7A8')
   await run('document.querySelector(".send-button").click()')
   await until(() => received().length >= logStart + logBytes.length, '普通发送 CRC')
   assert.deepEqual(received().subarray(logStart), Buffer.from(logBytes))

@@ -24,6 +24,26 @@ const packet = (values) => appendCrc(Uint8Array.from(values), 'modbus')
 const read = packet([1, 3, 0, 0, 0, 2])
 const response = packet([1, 3, 4, 0, 12, 0, 34])
 
+test('ASCII 和 HEX 发送按各自格式追加标准 CRC 校验向量', () => {
+  const encoder = new TextEncoder()
+  const payload = encoder.encode('123456789')
+  for (const [mode, ascii, binary] of [
+    ['crc8', 'F4', [0xf4]],
+    ['modbus', '4B37', [0x37, 0x4b]],
+    ['ccitt-false', '29B1', [0x29, 0xb1]],
+    ['xmodem', '31C3', [0x31, 0xc3]],
+    ['crc32', 'CBF43926', [0xcb, 0xf4, 0x39, 0x26]]
+  ] as const) {
+    assert.deepEqual(appendCrc(payload, mode, 'ascii'), encoder.encode('123456789' + ascii))
+    assert.deepEqual(appendCrc(payload, mode, 'hex'), Uint8Array.from([...payload, ...binary]))
+  }
+  // 全零字节的 XMODEM 校验为零，文本后缀仍须保留四位。
+  assert.deepEqual(
+    appendCrc(Uint8Array.of(0), 'xmodem', 'ascii'),
+    Uint8Array.of(0, 0x30, 0x30, 0x30, 0x30)
+  )
+})
+
 test('hex pause history preserves byte boundaries and cross-chunk matches without tokenizing', () => {
   let history = ''
   const expected: string[] = []

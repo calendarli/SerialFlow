@@ -409,7 +409,12 @@ export default function Manual(): React.JSX.Element {
             </p>
             <ul>
               <li>“追加 CRLF”会在文本末尾添加回车换行。</li>
-              <li>CRC 可按所选算法计算并追加到发送数据。</li>
+              <li>
+                勾选 CRC 后，ASCII 追加大写十六进制文本，CRC-8、CRC-16、CRC-32 分别占 2、4、8
+                个字符。HEX 追加原始校验字节，CRC-16/MODBUS 低字节在前。所选换行也参与校验。
+                例如，选择 ASCII、CRC-16/XMODEM 和“无追加”，输入 <code>GET(DEV_NAME),,</code>
+                会发送 <code>GET(DEV_NAME),,BEF8</code>。
+              </li>
               <li>自动发送可设置间隔和次数；次数为 0 时表示持续发送，直到手动停止。</li>
             </ul>
           </article>

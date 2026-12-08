@@ -27,7 +27,7 @@ type Props = {
   openedPorts?: readonly string[]
   targetPorts: TargetPortOption[]
   onSend: (
-    text: string,
+    data: string | Uint8Array,
     hex: boolean,
     crcMode?: CrcMode | null,
     targetPort?: string
@@ -263,7 +263,7 @@ export const CommandsPanel = memo(function CommandsPanel(props: Props): React.JS
         !propsRef.current.openedPorts.includes(command.targetPort)
       )
         return false
-      return propsRef.current.onSend(bytesToHex(bytes), true, command.crcMode, command.targetPort)
+      return propsRef.current.onSend(bytes, command.hex, command.crcMode, command.targetPort)
     }
     if (!current()) return false
     return propsRef.current.onSend(text, command.hex, command.crcMode, command.targetPort)
@@ -1560,7 +1560,7 @@ export const CommandsPanel = memo(function CommandsPanel(props: Props): React.JS
                       }
                     >
                       <option value="crc8">CRC-8</option>
-                      <option value="modbus">CRC-16/MODBUS（低字节在前）</option>
+                      <option value="modbus">CRC-16/MODBUS（HEX 低字节在前）</option>
                       <option value="ccitt-false">CRC-16/CCITT-FALSE</option>
                       <option value="xmodem">CRC-16/XMODEM</option>
                       <option value="crc32">CRC-32</option>

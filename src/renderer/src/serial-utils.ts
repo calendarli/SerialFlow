@@ -20,7 +20,17 @@ export function encodeSerialData(value: string, hex: boolean): Uint8Array {
   return hex ? hexToBytes(value) : new TextEncoder().encode(value)
 }
 
-export function appendCrc(bytes: Uint8Array, mode: CrcMode): Uint8Array {
+/**
+ * 对实际发送字节计算 CRC，并按发送格式追加校验值。
+ * @param bytes 参与校验的数据
+ * @param mode CRC 算法
+ * @param format ASCII 追加定宽大写文本，HEX 追加协议字节
+ */
+export function appendCrc(
+  bytes: Uint8Array,
+  mode: CrcMode,
+  format: 'ascii' | 'hex' = 'hex'
+): Uint8Array {
   let checksum: number
   let checksumBytes: number[]
   if (mode === 'crc8') {
@@ -64,9 +74,19 @@ export function appendCrc(bytes: Uint8Array, mode: CrcMode): Uint8Array {
       checksum & 0xff
     ]
   }
-  const result = new Uint8Array(bytes.length + checksumBytes.length)
+  // 文本按数值高位在前书写，前导零补足算法位宽。
+  const suffix =
+    format === 'ascii'
+      ? new TextEncoder().encode(
+          checksum
+            .toString(16)
+            .toUpperCase()
+            .padStart(checksumBytes.length * 2, '0')
+        )
+      : checksumBytes
+  const result = new Uint8Array(bytes.length + suffix.length)
   result.set(bytes)
-  result.set(checksumBytes, bytes.length)
+  result.set(suffix, bytes.length)
   return result
 }
 
