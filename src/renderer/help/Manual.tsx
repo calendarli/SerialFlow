@@ -408,7 +408,7 @@ export default function Manual(): React.JSX.Element {
               模式要求输入成对的十六进制字节，例如 <code>AA 01 0D 0A</code>。
             </p>
             <ul>
-              <li>“追加 CRLF”会在文本末尾添加回车换行。</li>
+              <li>“发送后追加”中，CR 表示回车，LF 表示换行。CRLF 和 LFCR 按名称顺序追加两个字符。</li>
               <li>
                 勾选 CRC 后，ASCII 追加大写十六进制文本，CRC-8、CRC-16、CRC-32 分别占 2、4、8
                 个字符。HEX 追加原始校验字节，CRC-16/MODBUS 低字节在前。所选换行也参与校验。

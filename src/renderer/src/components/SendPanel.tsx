@@ -208,10 +208,10 @@ export function SendPanel(props: Props): React.JSX.Element {
               onChange={(event) => props.onLineEndingChange(event.target.value as LineEnding)}
             >
               <option value="">无追加</option>
-              <option value={'\n'}>\\n</option>
-              <option value={'\r'}>\\r</option>
-              <option value={'\n\r'}>\\n\\r</option>
-              <option value={'\r\n'}>\\r\\n</option>
+              <option value={'\n'}>LF</option>
+              <option value={'\r'}>CR</option>
+              <option value={'\n\r'}>LFCR</option>
+              <option value={'\r\n'}>CRLF</option>
             </select>
             <div className="send-button-group">
               <button
