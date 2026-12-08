@@ -1,4 +1,5 @@
 ﻿@import './base.css';
+@import './serial-workspace.css';
 :root {
   --page: #f4f7fb;
   --surface: #fff;
@@ -1137,14 +1138,14 @@ footer > span:first-child {
   overflow: visible;
 }
 .plot-panel.embedded.collapsed {
-  height: 58px;
+  height: var(--workspace-toolbar-height);
 }
 .plot-panel.embedded .plot-toolbar {
   padding: 8px 12px;
   box-shadow: var(--shadow);
 }
 .plot-panel.embedded.collapsed .plot-toolbar {
-  height: 58px;
+  height: var(--workspace-toolbar-height);
   flex-wrap: nowrap;
   overflow-x: auto;
   overflow-y: hidden;
@@ -2427,7 +2428,7 @@ footer > span:first-child {
   display: flex;
   align-items: end;
   gap: 4px;
-  padding: 0 14px;
+  padding: 0 var(--workspace-inset);
   border-bottom: 1px solid var(--border);
 }
 .send-mode-tabs button {
@@ -2487,12 +2488,13 @@ footer > span:first-child {
 }
 .send-bottom-bar {
   min-width: 0;
-  height: 48px;
+  min-height: 48px;
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
-  padding: 5px 10px;
+  gap: var(--workspace-action-gap);
+  padding: 5px var(--workspace-inset);
   background: #fbfcfe;
 }
 .send-bottom-bar select,
@@ -2505,10 +2507,9 @@ footer > span:first-child {
 .send-hex-toggle {
   min-width: 58px;
   padding: 0 10px;
-  color: #0fba9b;
-  font-size: 16px;
-  font-style: italic;
-  font-weight: 700;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 600;
 }
 .send-bottom-bar .send-port-select {
   width: 146px;
@@ -2527,6 +2528,25 @@ footer > span:first-child {
 }
 .send-bottom-bar .line-ending-select {
   width: 94px;
+}
+@container (max-width: 720px) {
+  .send-bottom-bar .send-port-select {
+    flex: 0 1 116px;
+    padding-right: 4px;
+  }
+  .send-bottom-bar .crc-select {
+    width: 136px;
+  }
+  .send-bottom-bar .line-ending-select {
+    width: 74px;
+  }
+  .send-bottom-bar :is(select, button, label) {
+    font-size: 13px;
+  }
+  .send-bottom-bar .send-button-group .send-button {
+    min-width: 76px;
+    padding-inline: 8px;
+  }
 }
 .send-options-trigger {
   width: 30px;
@@ -4952,12 +4972,14 @@ footer > span:first-child {
   width: 410px;
 }
 .interaction-head {
-  min-height: 64px;
+  min-height: var(--workspace-toolbar-height);
   height: auto;
   flex-wrap: wrap;
   gap: 8px 12px;
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding: 6px var(--workspace-inset);
+}
+.interaction-head .interaction-title > strong {
+  font-size: var(--workspace-title-size);
 }
 .interaction-head > div:first-child {
   min-width: 0;
@@ -4969,7 +4991,7 @@ footer > span:first-child {
   flex: 1 1 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 9px;
+  gap: var(--workspace-action-gap);
 }
 .cache-controls {
   display: flex;
@@ -7113,8 +7135,8 @@ footer > span:first-child {
   flex-wrap: nowrap;
   min-width: 0;
   gap: 8px;
-  min-height: 58px;
-  padding: 8px 12px;
+  min-height: var(--workspace-toolbar-height, 58px);
+  padding: 6px var(--workspace-inset, 12px);
 }
 .plot-toolbar.plot-toolbar-compact > .plot-heading {
   flex: 1 1 0;
@@ -7123,7 +7145,7 @@ footer > span:first-child {
   gap: 2px;
 }
 .plot-toolbar-compact .plot-heading strong {
-  font-size: 16px;
+  font-size: var(--workspace-title-size, 16px);
 }
 .plot-toolbar-compact .plot-heading span {
   display: block;
@@ -7138,7 +7160,7 @@ footer > span:first-child {
   flex-direction: row;
   flex-wrap: nowrap;
   width: auto;
-  gap: 4px;
+  gap: var(--workspace-action-gap, 4px);
   margin: 0;
 }
 .plot-panel .plot-toolbar.plot-toolbar-compact .plot-side-controls > button,
@@ -7147,9 +7169,9 @@ footer > span:first-child {
   height: 30px;
   flex: 0 0 auto;
   padding: 0 9px;
-  border: 1px solid transparent;
+  border: 1px solid var(--workspace-control-border, transparent);
   border-radius: 6px;
-  background: transparent;
+  background: var(--surface);
   color: #526078;
   font-size: 12px;
   line-height: 1;

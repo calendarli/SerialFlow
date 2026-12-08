@@ -17,7 +17,7 @@ type Props = {
 export function SerialTerminalToolbar(props: Props): React.JSX.Element {
   const { connected, onCopy: copySelection, onPaste: pasteClipboard, onClear: clearScreen } = props
   return (
-    <div className="serial-terminal-toolbar">
+    <div className="workspace-toolbar serial-terminal-toolbar">
       <label>
         终端端口
         <select
@@ -35,10 +35,10 @@ export function SerialTerminalToolbar(props: Props): React.JSX.Element {
           ))}
         </select>
       </label>
-      <span className="serial-terminal-status">
-        {connected ? '● 已连接' : '○ 未连接，请先打开串口'} · {props.encoding.toUpperCase()}
+      <span className="serial-terminal-status" data-connected={connected}>
+        {connected ? '已连接' : '未连接，请先打开串口'} · {props.encoding.toUpperCase()}
       </span>
-      <div className="serial-terminal-actions">
+      <div className="workspace-toolbar-actions serial-terminal-actions">
         <button type="button" title="复制选中（Ctrl+Shift+C）" onClick={() => void copySelection()}>
           <Copy size={14} />
           复制选中

@@ -1,0 +1,89 @@
+.serial-workspace {
+  --workspace-inset: 12px;
+  --workspace-toolbar-height: 52px;
+  --workspace-control-height: 30px;
+  --workspace-action-gap: 6px;
+  --workspace-title-size: 15px;
+  --workspace-control-border: #d8e1ec;
+  --workspace-control-text: #526078;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  container-type: inline-size;
+}
+
+.workspace-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  height: 42px;
+  padding-inline: var(--workspace-inset);
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-tabs button {
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.workspace-tabs button:hover {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+
+.workspace-tabs button[aria-selected='true'] {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.workspace-tabs button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -3px;
+}
+
+.serial-workspace > .interaction-content {
+  flex: 1;
+  min-height: 0;
+}
+
+.serial-workspace > [hidden] {
+  display: none;
+}
+
+.workspace-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: var(--workspace-toolbar-height);
+  padding: 6px var(--workspace-inset);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.workspace-toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--workspace-action-gap);
+  min-width: 0;
+}
+
+.workspace-statusbar {
+  flex: none;
+  padding: 5px var(--workspace-inset);
+  border-top: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}

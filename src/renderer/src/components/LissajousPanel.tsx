@@ -318,7 +318,7 @@ export function LissajousPanel({
       aria-label="李萨如曲线工作区"
       hidden={!active}
     >
-      <div className="xy-toolbar">
+      <div className="workspace-toolbar">
         <div className="xy-title">
           <Activity size={18} />
           <strong>李萨如曲线</strong>
@@ -334,7 +334,7 @@ export function LissajousPanel({
                   : '待机'}
           </span>
         </div>
-        <div className="xy-toolbar-actions">
+        <div className="workspace-toolbar-actions">
           <button
             type="button"
             className="primary"
@@ -1123,7 +1123,7 @@ export function LissajousPanel({
           </section>
         </aside>
       </div>
-      <div className="xy-status">
+      <div className="workspace-statusbar xy-status">
         <span>{engine.backend} · 画面最多 30 Hz · 总览 4 Hz · 原始样本统计</span>
         <span>形状偏差，不代表时间或相位误差</span>
       </div>

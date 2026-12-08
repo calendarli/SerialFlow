@@ -137,7 +137,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         </div>
       )}
       <SerialTerminalCommandBar {...props.command} connected={connected} />
-      <div className="serial-terminal-hint" role="status">
+      <div className="workspace-statusbar" role="status">
         {notice ||
           '设备回显 · Ctrl+C 中断 · Ctrl+Shift+C/V 复制/粘贴 · Ctrl+右键打开菜单 · 键盘直输不追加 CRC'}
       </div>

@@ -1513,7 +1513,7 @@ export function PlotPanel({
     <section
       ref={panelRef}
       className={`plot-panel ${embedded ? 'embedded' : ''} ${collapsed ? 'collapsed' : ''} ${cursors ? 'measuring' : ''}`}
-      style={embedded ? { height: collapsed ? 58 : height } : undefined}
+      style={embedded && !collapsed ? { height } : undefined}
     >
       <header className="plot-toolbar plot-toolbar-compact">
         <div className="plot-heading">

@@ -59,7 +59,7 @@
 .terminal-command-bar {
   display: grid;
   gap: 6px;
-  padding: 8px 12px;
+  padding: 8px var(--workspace-inset);
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
@@ -106,14 +106,9 @@
   display: none;
 }
 
-.serial-terminal-toolbar {
-  background: var(--surface);
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+.serial-terminal-toolbar > label {
+  font-size: var(--workspace-title-size);
+  font-weight: 700;
 }
 
 .serial-terminal-toolbar label {
@@ -124,30 +119,26 @@
 
 .serial-terminal-toolbar select {
   max-width: 280px;
+  font-weight: 400;
 }
 
 .serial-terminal-toolbar button,
 .serial-terminal-toolbar select,
 .serial-terminal-settings summary {
-  min-height: 30px;
+  min-height: var(--workspace-control-height);
   padding: 4px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--workspace-control-border);
   border-radius: 6px;
   background: var(--surface);
-  color: var(--text);
+  color: var(--workspace-control-text);
   font-size: 12px;
 }
 
-.serial-terminal-actions,
 .serial-terminal-actions button,
 .serial-terminal-settings summary {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.serial-terminal-actions {
-  flex-wrap: wrap;
 }
 
 .serial-terminal-actions small {
@@ -240,15 +231,32 @@
   z-index: 100;
 }
 
-.serial-terminal-toolbar button:hover {
+.serial-terminal-toolbar button:hover:not(:disabled),
+.serial-terminal-settings summary:hover,
+.serial-terminal-settings[open] summary {
   border-color: var(--primary);
   background: var(--primary-soft);
 }
 
-.serial-terminal-toolbar span {
+.serial-terminal-status {
   flex: 1;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+
+.serial-terminal-status::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.serial-terminal-status[data-connected='true']::before {
+  background: #059669;
 }
 
 .serial-terminal-host {
@@ -256,7 +264,7 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  margin: 8px 12px;
+  margin: 8px var(--workspace-inset);
   background: var(--terminal-bg);
 }
 
@@ -276,12 +284,4 @@
   /* xterm 6 使用独立的滚动容器，此概览层不再生成第二套原生滚动条。 */
   overflow: hidden;
   background: var(--terminal-bg);
-}
-
-.serial-terminal-hint {
-  background: var(--surface);
-  padding: 6px 12px;
-  border-top: 1px solid var(--border);
-  font-size: 12px;
-  color: var(--muted);
 }
