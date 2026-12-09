@@ -9,7 +9,10 @@ import {
 } from '../terminal-settings'
 import { useSerialTerminal, type TerminalTransport } from '../use-serial-terminal'
 import { SerialTerminalToolbar } from './SerialTerminalToolbar'
-import { SerialTerminalCommandBar, type TerminalCommandOptions } from './SerialTerminalCommandBar'
+import {
+  SerialTerminalCommandInput,
+  type TerminalCommandOptions
+} from './SerialTerminalCommandInput'
 import type { TerminalFramingOptions } from './SerialTerminalFraming'
 import { SerialTerminalSettings } from './SerialTerminalSettings'
 import './serial-terminal.css'
@@ -29,14 +32,17 @@ export function SerialTerminal(props: Props): React.JSX.Element {
   const [settings, setSettings] = useState(loadTerminalSettings)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const connected = props.openedPorts.includes(props.port)
+  const [compose, setCompose] = useState(false)
+  const editing = compose && props.active && connected
   const {
     host,
+    commandInput,
     notice,
     copySelection,
     pasteClipboard,
     clearScreen: clearTerminal,
     selectAll
-  } = useSerialTerminal({ ...props, connected, settings })
+  } = useSerialTerminal({ ...props, connected, settings, editing })
   /** 更新终端偏好并维持有效值。 */
   const changeSettings = (patch: Partial<TerminalSettings>): void => {
     setSettings((current) => normalizeTerminalSettings({ ...current, ...patch }))
@@ -74,6 +80,8 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         port={props.port}
         openedPorts={props.openedPorts}
         connected={connected}
+        compose={compose}
+        onToggleCompose={() => setCompose(!compose)}
         encoding={props.display.encoding}
         settingsControl={
           <SerialTerminalSettings
@@ -88,20 +96,29 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         onPaste={pasteClipboard}
         onClear={clearScreen}
       />
-      <div
-        className="serial-terminal-host"
-        ref={host}
-        onContextMenuCapture={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          if (settings.rightClickPaste && !event.ctrlKey && !event.shiftKey) void pasteClipboard()
-          else
-            setMenu({
-              x: Math.min(event.clientX, window.innerWidth - 150),
-              y: Math.min(event.clientY, window.innerHeight - 130)
-            })
-        }}
-      />
+      <div className="serial-terminal-surface">
+        <div
+          className="serial-terminal-host"
+          ref={host}
+          onContextMenuCapture={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            if (settings.rightClickPaste && !event.ctrlKey && !event.shiftKey) void pasteClipboard()
+            else
+              setMenu({
+                x: Math.min(event.clientX, window.innerWidth - 150),
+                y: Math.min(event.clientY, window.innerHeight - 130)
+              })
+          }}
+        />
+        {editing && (
+          <SerialTerminalCommandInput
+            {...props.command}
+            inputRef={commandInput}
+            onCancel={() => setCompose(false)}
+          />
+        )}
+      </div>
       {menu && props.active && (
         <div
           className="context-menu serial-terminal-menu"
@@ -136,10 +153,10 @@ export function SerialTerminal(props: Props): React.JSX.Element {
           <button onClick={clearScreen}>清屏</button>
         </div>
       )}
-      <SerialTerminalCommandBar {...props.command} connected={connected} />
       <div className="workspace-statusbar" role="status">
-        {notice ||
-          '设备回显 · Ctrl+C 中断 · Ctrl+Shift+C/V 复制/粘贴 · Ctrl+右键打开菜单 · 键盘直输不追加 CRC'}
+        {editing
+          ? '整条命令 · Enter 发送 · Shift+Enter 换行 · Esc 返回键盘直输'
+          : notice || '设备回显 · Ctrl+C 中断 · Ctrl+Shift+C/V 复制/粘贴 · Ctrl+右键打开菜单'}
       </div>
     </section>
   )

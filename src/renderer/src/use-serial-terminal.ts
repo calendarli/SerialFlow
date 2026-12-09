@@ -14,12 +14,15 @@ type Options = TerminalTransport & {
   active: boolean
   port: string
   connected: boolean
+  editing: boolean
+  command: { onTextChange: (text: string) => void }
   display: InteractionDisplay
   settings: TerminalSettings
 }
 
 type TerminalController = {
   host: RefObject<HTMLDivElement | null>
+  commandInput: RefObject<HTMLTextAreaElement | null>
   notice: string
   copySelection: () => Promise<void>
   pasteClipboard: () => Promise<void>
@@ -31,6 +34,7 @@ type TerminalController = {
 export function useSerialTerminal(props: Options): TerminalController {
   const { settings, connected, subscribeData, subscribeStatus } = props
   const host = useRef<HTMLDivElement>(null)
+  const commandInput = useRef<HTMLTextAreaElement>(null)
   const terminal = useRef<Terminal | null>(null)
   const fit = useRef<FitAddon | null>(null)
   const latest = useRef(props)
@@ -47,7 +51,10 @@ export function useSerialTerminal(props: Options): TerminalController {
   /** 复制选中文本，Ctrl+C 始终保留给设备。 */
   const copySelection = useCallback(async (): Promise<void> => {
     try {
-      const selection = terminal.current?.getSelection()
+      const input = commandInput.current
+      const selection =
+        terminal.current?.getSelection() ||
+        input?.value.slice(input.selectionStart, input.selectionEnd)
       if (selection) await navigator.clipboard.writeText(selection)
       setNotice(selection ? '已复制所选文本' : '请先选中终端文本')
     } catch {
@@ -64,8 +71,15 @@ export function useSerialTerminal(props: Options): TerminalController {
       const text = await navigator.clipboard.readText()
       if (term !== terminal.current || version !== generation.current || !latest.current.active)
         return
-      term?.paste(text)
-      term?.focus()
+      const input = commandInput.current
+      if (input) {
+        input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end')
+        latest.current.command.onTextChange(input.value)
+        input.focus()
+      } else {
+        term?.paste(text)
+        term?.focus()
+      }
     } catch {
       setNotice('粘贴失败，请检查剪贴板权限')
     }
@@ -74,7 +88,8 @@ export function useSerialTerminal(props: Options): TerminalController {
   /** 清理本地屏幕，不发送设备命令。 */
   const clearScreen = (): void => {
     terminal.current?.reset()
-    terminal.current?.focus()
+    if (commandInput.current) commandInput.current.focus()
+    else terminal.current?.focus()
     setNotice('已清空终端屏幕')
   }
 
@@ -104,7 +119,7 @@ export function useSerialTerminal(props: Options): TerminalController {
     /** 按输入顺序提交；切换端口、断开或发送失败后丢弃旧会话的待发输入。 */
     const enqueue = (bytes: Uint8Array): void => {
       const current = latest.current
-      if (!current.active || !current.connected) return
+      if (!current.active || !current.connected || current.editing) return
       const target = current.port
       const version = generation.current
       pending = pending.then(async () => {
@@ -112,6 +127,7 @@ export function useSerialTerminal(props: Options): TerminalController {
           disposed ||
           version !== generation.current ||
           !latest.current.active ||
+          latest.current.editing ||
           latest.current.port !== target ||
           !latest.current.connected
         )
@@ -207,13 +223,13 @@ export function useSerialTerminal(props: Options): TerminalController {
   useEffect(() => {
     generation.current += 1
     if (!connected) decoder.current.clear(props.port)
-  }, [connected, props.active, props.port])
+  }, [connected, props.active, props.editing, props.port])
 
   useEffect(() => {
     const term = terminal.current
     if (!term) return
     const dark = settings.theme === 'dark'
-    const inputEnabled = props.active && connected
+    const inputEnabled = props.active && connected && !props.editing
     term.options = {
       cursorBlink: inputEnabled,
       cursorInactiveStyle: inputEnabled ? 'outline' : 'none',
@@ -251,11 +267,55 @@ export function useSerialTerminal(props: Options): TerminalController {
       fit.current?.fit()
       if (inputEnabled) term.focus()
     }
-  }, [props.active, connected, props.display, props.port, settings.theme, settings.fontSize])
+  }, [
+    props.active,
+    connected,
+    props.editing,
+    props.display,
+    props.port,
+    settings.theme,
+    settings.fontSize
+  ])
+
+  useEffect(() => {
+    const term = terminal.current
+    const input = commandInput.current
+    const screen = host.current?.querySelector<HTMLElement>('.xterm-screen')
+    if (!props.editing || !term || !input || !screen) return
+
+    /** 按当前字符网格定位草稿，让异步设备输出和窗口缩放带动输入位置。 */
+    const position = (): void => {
+      const buffer = term.buffer.active
+      const cellWidth = screen.clientWidth / term.cols
+      const cellHeight = screen.clientHeight / term.rows
+      const row = buffer.baseY + buffer.cursorY - buffer.viewportY
+      input.hidden = row < 0 || row >= term.rows
+      // 行末空间不足时从下一行开始，最底行保留一个可编辑位置。
+      const wrap = term.cols - buffer.cursorX < 2
+      const x = wrap ? 0 : buffer.cursorX * cellWidth
+      const y = Math.min(row + Number(wrap), term.rows - 1) * cellHeight
+      input.style.left = `${x}px`
+      input.style.top = `${y}px`
+      input.style.width = `${screen.clientWidth - x}px`
+      input.style.maxHeight = `${Math.max(cellHeight, screen.clientHeight - y)}px`
+      input.style.lineHeight = `${cellHeight}px`
+      input.style.fontSize = `${term.options.fontSize}px`
+      input.style.fontFamily = term.options.fontFamily || 'monospace'
+    }
+    term.scrollToBottom()
+    position()
+    input.focus()
+    const render = term.onRender(position)
+    const scroll = term.onScroll(position)
+    return () => {
+      render.dispose()
+      scroll.dispose()
+    }
+  }, [props.editing, props.port, props.display.encoding])
 
   /** 仅选择终端内容，是否复制由终端偏好决定。 */
   const selectAll = (): void => {
     terminal.current?.selectAll()
   }
-  return { host, notice, copySelection, pasteClipboard, clearScreen, selectAll }
+  return { host, commandInput, notice, copySelection, pasteClipboard, clearScreen, selectAll }
 }

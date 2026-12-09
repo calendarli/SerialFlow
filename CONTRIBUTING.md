@@ -132,7 +132,7 @@ bun run test:ui:updates
 
 终端入口由 `App.tsx` 注入既有收发订阅和 `sendCommandData()`；`SerialTerminal.tsx` 组合视图与菜单，`SerialTerminalToolbar.tsx` 仅负责工具栏，`use-serial-terminal.ts` 管理 xterm 生命周期和输入映射。编码与跨包解码复用 `serial-utils.ts` 和 `InteractionTextDecoder`，不另建串口连接或发送协议。终端偏好集中在 `terminal-settings.ts`。
 
-终端的 `SerialTerminalCommandBar` 仅展示命令输入和发送；`SerialTerminalSettings` 集中组合外观、键鼠、`SerialTerminalCommandSettings` 发送参数和 `SerialTerminalFraming` 分帧选项，不搬用 `SendPanel` 或 `ReceiveFraming` 界面。发送参数复用共享状态，命令框调用既有 `send()`，分帧选项调用既有配置更新入口；终端订阅 `App.tsx` 现有 `SerialFramer` 的输出，不另建发送或分帧实现。`test:ui:remote` 验证设置收纳与关闭、ASCII/HEX、CRC 和换行、跨 TAB 状态同步、固定长度等待与空闲超时配置同步，以及键盘直输不受命令框 CRC 影响。
+终端默认由 xterm 处理逐键输入。选择“整条命令”后，`SerialTerminalCommandInput` 在设备光标处编辑与数据收发页共享的草稿，Enter 调用既有 `send()`。`SerialTerminalSettings` 集中管理外观、键鼠、命令发送参数和接收分帧。终端订阅 `App.tsx` 现有 `SerialFramer` 的输出。`test:ui:remote` 验证光标处编辑、ASCII/HEX、CRC 和换行、跨 TAB 状态同步、分帧，以及逐键输入与整条命令发送的隔离。
 
 Linux 图标由 `build/icon-v3.png` 提供，运行时资源为 `resources/icon-v3.png`。DEB 桌面入口使用 `/opt/SerialFlow/resources/icon.png` 的绝对路径，避免旧主题缓存导致默认齿轮图标；该文件由 `linux.extraResources` 安装。修改产品名、安装路径或资源位置时同步此路径。AppImage / Snap 保留主题图标名称，以支持可移动安装。运行 `bun test tests/linux-desktop.test.ts` 检查生成的桌面入口；Linux 实机还需安装 DEB，检查应用菜单、桌面快捷方式和运行中窗口图标，分别验证 X11 / Wayland。
 

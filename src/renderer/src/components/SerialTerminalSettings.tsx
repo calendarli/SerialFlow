@@ -1,7 +1,7 @@
 import { Settings2 } from 'lucide-react'
 import type { TerminalSettings } from '../terminal-settings'
 import { SerialTerminalCommandSettings } from './SerialTerminalCommandSettings'
-import type { TerminalCommandOptions } from './SerialTerminalCommandBar'
+import type { TerminalCommandOptions } from './SerialTerminalCommandInput'
 import { SerialTerminalFraming, type TerminalFramingOptions } from './SerialTerminalFraming'
 
 type Props = {

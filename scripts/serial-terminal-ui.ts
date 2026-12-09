@@ -117,32 +117,72 @@ export async function checkSerialTerminal(
   assert.equal(await run('document.querySelectorAll(".sender").length'), 1, '原发送组件保持唯一')
   assert.equal(
     await run(
-      'document.querySelector(".sender").getBoundingClientRect().height === 0 && document.querySelector(".terminal-command-bar").getBoundingClientRect().height > 0'
+      'document.querySelector(".sender").getBoundingClientRect().height === 0 && !document.querySelector("[aria-label=终端命令]")'
     ),
     true
   )
+  await run('document.querySelector(".serial-terminal-actions button[aria-pressed]").click()')
+  await until(
+    () => run('document.activeElement?.getAttribute("aria-label") === "终端命令"'),
+    '内联命令获得焦点'
+  )
+  send('\x1b[2J\x1b[H\r\nCMD> ')
+  await until(async () => String(await screen()).includes('CMD>'), '设备在编辑期间输出提示符')
+  await until(
+    () =>
+      run(`(() => {
+    const input = document.querySelector('[aria-label="终端命令"]').getBoundingClientRect();
+    const grid = document.querySelector('.xterm-screen').getBoundingClientRect();
+    const line = parseFloat(getComputedStyle(document.querySelector('[aria-label="终端命令"]')).lineHeight);
+    return input.left > grid.left && input.right <= grid.right + 1 && Math.abs(input.top - grid.top - line) < 2;
+  })()`),
+    '草稿跟随设备光标到第二行'
+  )
   const terminalSendStart = received().length
-  await run('document.querySelector(".terminal-command-send").click()')
+  writeFileSync(
+    join(process.cwd(), '.tmp/ui-smoke/serial-terminal-inline.png'),
+    (await window.capturePage()).toPNG()
+  )
+  key('Return')
   await until(
     () => received().length >= terminalSendStart + logBytes.length,
     '终端发送栏 ASCII/CRC/换行'
   )
   assert.deepEqual(received().subarray(terminalSendStart), Buffer.from(logBytes))
   await run('document.querySelector("[aria-label=终端命令格式]").click()')
-  await run(`(() => { const input = document.querySelector('[aria-label="终端命令"]');
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '41 42');
-    input.dispatchEvent(new Event('input', {bubbles:true}));
-    const ending = document.querySelector('[aria-label="终端命令追加"]'); ending.value = ''; ending.dispatchEvent(new Event('change', {bubbles:true})); })()`)
+  await run(
+    `(() => { const ending = document.querySelector('[aria-label="终端命令追加"]'); ending.value = ''; ending.dispatchEvent(new Event('change', {bubbles:true})); })()`
+  )
   const hexSendStart = received().length
   const hexBytes = appendCrc(Uint8Array.from([65, 66]), 'modbus')
-  await run('document.querySelector("[aria-label=终端命令]").focus()')
+  await run('document.querySelector("[aria-label=终端命令]").select()')
+  await window.webContents.insertText('41')
+  // 原生文本域通过字符事件插入换行，模拟完整的 Shift+Enter 按键序列。
+  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return', modifiers: ['shift'] })
+  window.webContents.sendInputEvent({ type: 'char', keyCode: '\r', modifiers: ['shift'] })
+  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return', modifiers: ['shift'] })
+  await until(
+    () => run('document.querySelector("[aria-label=终端命令]").value === "41\\n"'),
+    'Shift+Enter 编辑多行草稿'
+  )
+  await window.webContents.insertText('42')
+  assert.equal(received().length, hexSendStart, '编辑 HEX 草稿期间不发送串口数据')
   key('Return')
   await until(() => received().length >= hexSendStart + hexBytes.length, '终端发送栏 HEX/CRC')
   assert.deepEqual(received().subarray(hexSendStart), Buffer.from(hexBytes))
   await run('document.querySelector("#workspace-tab-interaction").click()')
-  assert.equal(await run('document.querySelector(".sender textarea").value'), '41 42')
+  assert.equal(await run('document.querySelector(".sender textarea").value'), '41\n42')
   assert.equal(await run('document.querySelector(".send-crc-toggle input").checked'), true)
   await run('document.querySelector("#workspace-tab-terminal").click()')
+  await until(
+    () => run('document.activeElement?.getAttribute("aria-label") === "终端命令"'),
+    '返回草稿'
+  )
+  key('Escape')
+  await until(
+    () => run('document.activeElement?.classList.contains("xterm-helper-textarea")'),
+    'Esc 恢复逐键直输和焦点'
+  )
   await run('document.querySelector("[aria-label=终端命令格式]").click()')
   await run(
     'Array.from(document.querySelectorAll(".serial-terminal-toolbar button")).find(el => el.textContent === "清屏").click()'

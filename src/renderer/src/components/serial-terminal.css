@@ -56,50 +56,24 @@
   width: 80px;
 }
 
-.terminal-command-bar {
-  display: grid;
-  gap: 6px;
-  padding: 8px var(--workspace-inset);
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.terminal-command-input-row {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-}
-
-.terminal-command-input-row textarea {
-  flex: 1;
-  min-width: 0;
-  height: 40px;
-  min-height: 40px;
-  max-height: 140px;
-  resize: vertical;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+.terminal-inline-command {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  field-sizing: content;
+  min-height: 1lh;
+  resize: none;
+  padding: 0;
+  border: 0;
+  outline: none;
+  border-radius: 0;
   background: var(--terminal-bg);
   color: var(--terminal-fg);
-  font:
-    13px/20px Consolas,
-    monospace;
 }
 
-.terminal-command-send {
-  align-self: stretch;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--primary);
-  color: #fff;
-  white-space: nowrap;
-}
-
-.terminal-command-send:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.serial-terminal-actions button[aria-pressed='true'] {
+  color: var(--primary);
+  background: var(--primary-soft);
 }
 
 .serial-terminal-panel[hidden] {
@@ -259,13 +233,18 @@
   background: #059669;
 }
 
-.serial-terminal-host {
+.serial-terminal-surface {
+  position: relative;
   flex: 1;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
   margin: 8px var(--workspace-inset);
   background: var(--terminal-bg);
+}
+
+.serial-terminal-host {
+  height: 100%;
 }
 
 .serial-terminal-host .terminal.xterm {

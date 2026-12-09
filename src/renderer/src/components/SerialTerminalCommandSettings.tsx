@@ -1,5 +1,5 @@
 import type { CrcMode } from '../types'
-import type { TerminalCommandOptions } from './SerialTerminalCommandBar'
+import type { TerminalCommandOptions } from './SerialTerminalCommandInput'
 
 /** 只展示整条命令的发送选项，复用既有参数状态与更新函数。 */
 export function SerialTerminalCommandSettings(props: TerminalCommandOptions): React.JSX.Element {
