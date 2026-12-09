@@ -38,7 +38,7 @@ export async function checkSerialTerminal(
   /** 按实际显示顺序读取终端行，排除读屏器的重复播报。 */
   const transcriptRows = (): Promise<string[]> =>
     window.webContents.executeJavaScript(
-      `Array.from(document.querySelectorAll('.xterm-accessibility-tree [role=listitem]'), el => el.textContent.replaceAll(' ', ' ').trimEnd())`
+      `Array.from(document.querySelectorAll('.xterm-accessibility-tree [role=listitem]'), el => el.textContent.replaceAll('\\u00a0', ' ').trimEnd())`
     )
   /** 向已聚焦的终端发送真实键盘事件。 */
   const key = (keyCode: string, modifiers: KeyboardInputEvent['modifiers'] = []): void => {
@@ -240,13 +240,29 @@ export async function checkSerialTerminal(
     const prompt = document.querySelector('.terminal-command-prompt span');
     const line = parseFloat(getComputedStyle(prompt).lineHeight);
     const rows = Array.from(document.querySelectorAll('.xterm-accessibility-tree [role=listitem]'));
-    const reply = rows.findIndex(el => el.textContent.replaceAll(' ',' ').trimEnd() === 'R: OK');
+    const reply = rows.findIndex(el => el.textContent.replaceAll('\\u00a0',' ').trimEnd() === 'R: OK');
     return reply >= 0 && prompt.textContent === '>' && input.left >= prompt.getBoundingClientRect().right &&
       input.right <= grid.right + 1 && Math.abs(input.top - grid.top - (reply + 1) * line) < 2;
   })()`),
     '输入提示位于回复的下一行'
   )
   const terminalSendStart = received().length
+  // 模拟编辑时收到设备回复，再验证历史导航可完整恢复未发送的草稿。
+  await window.webContents.insertText('!draft')
+  send('ASYNC')
+  await until(async () => (await transcriptRows()).includes('R: ASYNC'), '编辑时收到设备回复')
+  const currentDraft = () => run('document.querySelector("[aria-label=终端命令]").value')
+  assert.equal(await currentDraft(), '!draft')
+  key('Up')
+  await until(async () => (await currentDraft()) === 'draftx', '上一条已发送命令')
+  key('Down')
+  await until(async () => (await currentDraft()) === '!draft', '恢复未发送的草稿')
+  key('l', ['control'])
+  await until(async () => !(await transcriptRows()).includes('R: ASYNC'), '命令行清屏')
+  assert.equal(await currentDraft(), '!draft')
+  key('c', ['control'])
+  await until(async () => (await currentDraft()) === '', '取消当前草稿')
+  assert.equal(received().length, terminalSendStart, '历史导航、清屏与取消均留在本地')
   await completeDraft('[aria-label="终端命令"]', 'ub', 'ubuntu')
   writeFileSync(
     join(process.cwd(), '.tmp/ui-smoke/serial-terminal-inline.png'),

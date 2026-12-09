@@ -22,7 +22,7 @@ type Options = TerminalTransport & {
   editing: boolean
   compose: boolean
   rememberCommand: (text: string, hex: boolean) => void
-  command: { onTextChange: (text: string) => void }
+  command: { hex: boolean; onTextChange: (text: string) => void }
   display: InteractionDisplay
   settings: TerminalSettings
 }
@@ -35,6 +35,7 @@ type TerminalController = {
   copySelection: () => Promise<void>
   pasteClipboard: () => Promise<void>
   clearScreen: () => void
+  focusCommand: () => void
   selectAll: () => void
 }
 
@@ -391,7 +392,14 @@ export function useSerialTerminal(props: Options): TerminalController {
       render.dispose()
       scroll.dispose()
     }
-  }, [props.editing, props.port, props.display.encoding])
+  }, [props.editing, props.port, props.command.hex, props.display.encoding])
+
+  /** 单击输出后返回末行编辑，保留拖选的输出内容供复制。 */
+  const focusCommand = (): void => {
+    if (!commandInput.current || terminal.current?.hasSelection()) return
+    terminal.current?.scrollToBottom()
+    commandInput.current.focus({ preventScroll: true })
+  }
 
   /** 仅选择终端内容，是否复制由终端偏好决定。 */
   const selectAll = (): void => {
@@ -400,6 +408,7 @@ export function useSerialTerminal(props: Options): TerminalController {
   return {
     host,
     commandInput,
+    focusCommand,
     rawPrompt,
     notice,
     copySelection,

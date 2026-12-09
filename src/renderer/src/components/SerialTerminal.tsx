@@ -42,6 +42,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
   const {
     host,
     commandInput,
+    focusCommand,
     rawPrompt,
     notice,
     copySelection,
@@ -107,7 +108,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         <div
           className="serial-terminal-host"
           ref={host}
-          onClick={() => commandInput.current?.focus({ preventScroll: true })}
+          onClick={focusCommand}
           onContextMenuCapture={(event) => {
             event.preventDefault()
             event.stopPropagation()
@@ -119,7 +120,14 @@ export function SerialTerminal(props: Props): React.JSX.Element {
               })
           }}
         />
-        {editing && <SerialTerminalCommandInput {...props.command} inputRef={commandInput} />}
+        {editing && (
+          <SerialTerminalCommandInput
+            key={JSON.stringify([props.port, props.command.hex])}
+            {...props.command}
+            inputRef={commandInput}
+            onClearScreen={clearScreen}
+          />
+        )}
         {rawPrompt && !editing && connected && props.active && matches.length > 0 && (
           <CommandSuggestions key={rawPrompt.prefix} {...rawPrompt} items={matches} />
         )}
@@ -160,7 +168,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
       )}
       <div className="workspace-statusbar" role="status">
         {editing
-          ? '整条命令 · Enter 发送 · Shift+Enter 换行 · Tab 补全'
+          ? 'Enter 发送 · Shift+Enter 换行 · ↑↓ 历史 / 候选 · Tab 补全 · Ctrl+L 清屏'
           : notice || '设备回显 · Ctrl+C 中断 · Ctrl+Shift+C/V 复制/粘贴 · Ctrl+右键打开菜单'}
       </div>
     </section>

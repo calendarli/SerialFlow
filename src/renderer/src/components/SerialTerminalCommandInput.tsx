@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { CrcMode } from '../types'
 import type { CommandCandidate } from '../command-completion'
 import { CommandTextarea } from './CommandSuggestions'
@@ -22,37 +22,86 @@ export type TerminalCommandOptions = {
 export function SerialTerminalCommandInput(
   props: TerminalCommandOptions & {
     inputRef: RefObject<HTMLTextAreaElement | null>
+    onClearScreen: () => void
   }
 ): React.JSX.Element {
+  const [history, setHistory] = useState<{ lines: string[]; index: number; draft: string } | null>(
+    null
+  )
+  const pending = useRef(false)
+
+  /** 编辑历史命令时退出浏览，使新内容成为当前草稿。 */
+  const edit = (text: string): void => {
+    setHistory(null)
+    props.onTextChange(text)
+  }
+
+  /** 仅在草稿首末行翻阅历史，中文组词与多行光标移动沿用编辑器行为。 */
+  const handleKey = async (event: KeyboardEvent<HTMLTextAreaElement>): Promise<void> => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+    const input = event.currentTarget
+    const { key, ctrlKey, shiftKey, altKey, metaKey } = event
+    if (ctrlKey && !shiftKey && !altKey && !metaKey) {
+      if (key.toLowerCase() === 'l') {
+        event.preventDefault()
+        props.onClearScreen()
+        return
+      }
+      if (
+        key.toLowerCase() === 'c' &&
+        input.selectionStart === input.selectionEnd &&
+        !window.getSelection()?.toString()
+      ) {
+        event.preventDefault()
+        edit('')
+        return
+      }
+    }
+    if (key === 'Enter' && !shiftKey) {
+      event.preventDefault()
+      if (event.repeat || pending.current) return
+      pending.current = true
+      try {
+        if ((await props.onSend()) && input.isConnected && input.value === props.text) edit('')
+      } finally {
+        pending.current = false
+      }
+      return
+    }
+    if (ctrlKey || shiftKey || altKey || metaKey || input.selectionStart !== input.selectionEnd)
+      return
+    const up = key === 'ArrowUp'
+    if (!up && key !== 'ArrowDown') return
+    const caret = input.selectionStart
+    if ((up ? props.text.slice(0, caret) : props.text.slice(caret)).includes('\n')) return
+    if (!up && !history) return
+    // 候选列表优先处理方向键。没有候选时，按发送时间从近到远查找。
+    const lines =
+      history?.lines ?? props.candidates.filter((item) => item.count > 0).map((item) => item.text)
+    if (!lines.length) return
+    event.preventDefault()
+    const draft = history?.draft ?? props.text
+    const index = Math.min(lines.length - 1, (history?.index ?? -1) + (up ? 1 : -1))
+    if (index < 0) edit(draft)
+    else {
+      setHistory({ lines, index, draft })
+      props.onTextChange(lines[index])
+    }
+  }
+
   return (
     <div className="terminal-command-prompt">
       <span aria-hidden="true">&gt;</span>
       <CommandTextarea
-        candidates={props.candidates}
+        candidates={history ? [] : props.candidates}
         inputRef={props.inputRef}
         className="terminal-inline-command"
         aria-label="终端命令"
         rows={1}
         spellCheck={false}
-        placeholder={props.hex ? '输入 HEX 报文' : '输入命令'}
         value={props.text}
-        onTextChange={props.onTextChange}
-        onKeyDown={async (event) => {
-          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault()
-            const input = event.currentTarget
-            if (
-              !event.repeat &&
-              (await props.onSend()) &&
-              input.isConnected &&
-              input.value === props.text
-            ) {
-              // 写入成功才清空已提交的草稿，保留等待期间输入的新内容。
-              props.onTextChange('')
-            }
-          }
-        }}
+        onTextChange={edit}
+        onKeyDown={handleKey}
       />
     </div>
   )
