@@ -235,6 +235,13 @@ app.whenReady().then(async () => {
     await until(() =>
       run(`document.querySelector('.serial-remote-address')?.value === ${JSON.stringify(endpoint)}`)
     )
+    await run('document.querySelector(".sender textarea").focus()')
+    await window.webContents.insertText('GE')
+    await until(() =>
+      run(
+        'document.querySelector(".command-suggestions [aria-selected=true] span")?.textContent === "GET TIME"'
+      )
+    )
     await setAddress('tcp://another-host:2000')
     await run('document.querySelector("[title=导入工程]").click()')
     await until(() =>

@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { InteractionTextDecoder, type InteractionDisplay } from './interaction-settings'
 import { encodeSerialData } from './serial-utils'
 import type { TerminalSettings } from './terminal-settings'
+import { trackTerminalCommand, type RawPrompt } from './terminal-completion'
 
 export type TerminalTransport = {
   subscribeData: Window['api']['onData']
@@ -15,12 +16,14 @@ type Options = TerminalTransport & {
   port: string
   connected: boolean
   editing: boolean
+  rememberCommand: (text: string, hex: boolean) => void
   command: { onTextChange: (text: string) => void }
   display: InteractionDisplay
   settings: TerminalSettings
 }
 
 type TerminalController = {
+  rawPrompt: RawPrompt | null
   host: RefObject<HTMLDivElement | null>
   commandInput: RefObject<HTMLTextAreaElement | null>
   notice: string
@@ -42,6 +45,8 @@ export function useSerialTerminal(props: Options): TerminalController {
   const decoder = useRef(new InteractionTextDecoder())
   const [notice, setNotice] = useState('')
   const settingsRef = useRef(settings)
+  const [rawPrompt, setRawPrompt] = useState<RawPrompt | null>(null)
+  const tracking = useRef<ReturnType<typeof trackTerminalCommand> | null>(null)
 
   useLayoutEffect(() => {
     latest.current = props
@@ -87,6 +92,7 @@ export function useSerialTerminal(props: Options): TerminalController {
 
   /** 清理本地屏幕，不发送设备命令。 */
   const clearScreen = (): void => {
+    tracking.current?.reset()
     terminal.current?.reset()
     if (commandInput.current) commandInput.current.focus()
     else terminal.current?.focus()
@@ -117,7 +123,7 @@ export function useSerialTerminal(props: Options): TerminalController {
     let disposed = false
 
     /** 按输入顺序提交；切换端口、断开或发送失败后丢弃旧会话的待发输入。 */
-    const enqueue = (bytes: Uint8Array): void => {
+    const enqueue = (bytes: Uint8Array, line?: string): void => {
       const current = latest.current
       if (!current.active || !current.connected || current.editing) return
       const target = current.port
@@ -134,13 +140,28 @@ export function useSerialTerminal(props: Options): TerminalController {
           return
         try {
           if (!(await latest.current.onInput(target, bytes))) generation.current += 1
+          else if (line) latest.current.rememberCommand(line, false)
         } catch {
           generation.current += 1
           setNotice('终端发送失败，请检查连接后重试')
         }
       })
     }
-    const input = term.onData((data) => enqueue(encodeSerialData(data, false)))
+    const tracker = trackTerminalCommand(
+      term,
+      () =>
+        latest.current.active &&
+        latest.current.connected &&
+        !latest.current.editing &&
+        document.activeElement === term.textarea,
+      setRawPrompt,
+      (suffix) => enqueue(encodeSerialData(suffix, false))
+    )
+    tracking.current = tracker
+    const input = term.onData((data) => {
+      tracker.append(data)
+      enqueue(encodeSerialData(data, false))
+    })
     const binary = term.onBinary((data) =>
       enqueue(Uint8Array.from(data, (character) => character.charCodeAt(0) & 0xff))
     )
@@ -164,13 +185,18 @@ export function useSerialTerminal(props: Options): TerminalController {
         (event.key === 'Enter' || event.key === 'Backspace')
       ) {
         event.preventDefault()
-        if (event.type === 'keydown')
+        if (event.type === 'keydown') {
+          const line = event.key === 'Enter' ? tracker.line() : ''
+          if (event.key === 'Enter') tracker.reset()
+          else tracker.backspace()
           enqueue(
             encodeSerialData(
               event.key === 'Enter' ? settingsRef.current.enter : settingsRef.current.backspace,
               false
-            )
+            ),
+            line
           )
+        }
         return false
       }
       return true
@@ -188,6 +214,7 @@ export function useSerialTerminal(props: Options): TerminalController {
     })
     const offStatus = subscribeStatus(({ path }) => {
       if (path !== latest.current.port) return
+      tracker.reset()
       generation.current += 1
       decoder.current.clear(path)
     })
@@ -206,6 +233,8 @@ export function useSerialTerminal(props: Options): TerminalController {
       input.dispose()
       binary.dispose()
       selection.dispose()
+      tracker.dispose()
+      tracking.current = null
       observer.disconnect()
       term.dispose()
       terminal.current = null
@@ -222,6 +251,7 @@ export function useSerialTerminal(props: Options): TerminalController {
 
   useEffect(() => {
     generation.current += 1
+    tracking.current?.reset()
     if (!connected) decoder.current.clear(props.port)
   }, [connected, props.active, props.editing, props.port])
 
@@ -317,5 +347,14 @@ export function useSerialTerminal(props: Options): TerminalController {
   const selectAll = (): void => {
     terminal.current?.selectAll()
   }
-  return { host, commandInput, notice, copySelection, pasteClipboard, clearScreen, selectAll }
+  return {
+    host,
+    commandInput,
+    rawPrompt,
+    notice,
+    copySelection,
+    pasteClipboard,
+    clearScreen,
+    selectAll
+  }
 }

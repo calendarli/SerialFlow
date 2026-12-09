@@ -1,7 +1,10 @@
 import type { RefObject } from 'react'
 import type { CrcMode } from '../types'
+import type { CommandCandidate } from '../command-completion'
+import { CommandTextarea } from './CommandSuggestions'
 
 export type TerminalCommandOptions = {
+  candidates: CommandCandidate[]
   text: string
   hex: boolean
   crcEnabled: boolean
@@ -23,15 +26,16 @@ export function SerialTerminalCommandInput(
   }
 ): React.JSX.Element {
   return (
-    <textarea
-      ref={props.inputRef}
+    <CommandTextarea
+      candidates={props.candidates}
+      inputRef={props.inputRef}
       className="terminal-inline-command"
       aria-label="终端命令"
       rows={1}
       spellCheck={false}
       placeholder={props.hex ? '输入 HEX 报文' : '输入命令'}
       value={props.text}
-      onChange={(event) => props.onTextChange(event.target.value)}
+      onTextChange={props.onTextChange}
       onKeyDown={async (event) => {
         if (event.nativeEvent.isComposing) return
         if (event.key === 'Escape') props.onCancel()

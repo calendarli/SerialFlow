@@ -1,0 +1,38 @@
+.command-suggestions {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(420px, calc(100vw - 8px));
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 3px 12px #17203326;
+}
+.command-suggestions [role='option'] {
+  display: flex;
+  gap: 1em;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+.command-suggestions [aria-selected='true'],
+.command-suggestions [role='option']:hover {
+  background: var(--primary-soft);
+}
+.command-suggestions span,
+.command-suggestions small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.command-suggestions span {
+  font:
+    13px/1.5 Consolas,
+    monospace;
+}
+.command-suggestions small {
+  color: var(--muted);
+  font-size: 11px;
+}

@@ -26,6 +26,12 @@ import { UpdateNotice } from './components/UpdateControls'
 import { CommandsPanel } from './components/CommandsPanel'
 import { normalizeCommandExtensions } from './command-settings'
 import { SendPanel } from './components/SendPanel'
+import {
+  commandCandidates,
+  commandHistoryKey,
+  loadCommandHistory,
+  recordCommand
+} from './command-completion'
 import { SerialConfigPanel } from './components/SerialConfigPanel'
 import { SerialPairPanel } from './components/SerialPairPanel'
 import { SerialPairList } from './components/SerialPairList'
@@ -527,6 +533,22 @@ function App(): React.JSX.Element {
   const [rules, setRules] = useState<Rule[]>(loadRules)
   const [autoReplyGroups, setAutoReplyGroups] = useState<AutoReplyGroup[]>(loadAutoReplyGroups)
   const [commands, setCommands] = useState<SavedCommand[]>(loadCommands)
+  const [commandHistory, setCommandHistory] = useState(loadCommandHistory)
+  const textCandidates = useMemo(
+    () => commandCandidates(commandHistory, commands, false),
+    [commandHistory, commands]
+  )
+  const hexCandidates = useMemo(
+    () => commandCandidates(commandHistory, commands, true),
+    [commandHistory, commands]
+  )
+  const rememberCommand = useCallback((text: string, hex: boolean) => {
+    const now = Date.now()
+    setCommandHistory((history) => recordCommand(history, text, hex, now))
+  }, [])
+  useEffect(() => {
+    localStorage.setItem(commandHistoryKey, JSON.stringify(commandHistory))
+  }, [commandHistory])
   const [commandGroups, setCommandGroups] = useState<CommandGroup[]>(loadCommandGroups)
   const [modbusCollapsed, setModbusCollapsed] = useState(
     () => localStorage.getItem('serialflow.modbus.sidebarCollapsed') === 'true'
@@ -845,6 +867,12 @@ function App(): React.JSX.Element {
     ]
   )
   const sendRef = useRef(send)
+  /** 只为用户发起的发送计权，定时重复和后台协议继续使用原发送入口。 */
+  const sendDraft = useCallback(async (): Promise<boolean> => {
+    const success = await send()
+    if (success) rememberCommand(sendText, sendHex)
+    return success
+  }, [send, sendText, sendHex, rememberCommand])
   useEffect(() => {
     sendRef.current = send
   }, [send])
@@ -1171,7 +1199,7 @@ function App(): React.JSX.Element {
       setMessage('已停止自动发送')
       return
     }
-    const success = await send()
+    const success = await sendDraft()
     if (success && autoSend) {
       autoSendCompletedRef.current = 1
       if (autoSendCount === 1) {
@@ -1183,7 +1211,7 @@ function App(): React.JSX.Element {
         `自动发送已启动，周期 ${Math.max(1, interval)}ms，${autoSendCount === 0 ? '无限次数' : `共 ${autoSendCount} 次`}`
       )
     }
-  }, [autoSend, autoSendCount, autoSendRunning, interval, send])
+  }, [autoSend, autoSendCount, autoSendRunning, interval, sendDraft])
 
   const changeAutoSend = useCallback((enabled: boolean): void => {
     setAutoSend(enabled)
@@ -1631,6 +1659,7 @@ function App(): React.JSX.Element {
           }
           commandsContent={
             <CommandsPanel
+              rememberCommand={rememberCommand}
               key={connected ? 'commands-connected' : 'commands-disconnected'}
               commands={commands}
               setCommands={setCommands}
@@ -1745,6 +1774,8 @@ function App(): React.JSX.Element {
             </nav>
             {terminalVisited && (
               <SerialTerminal
+                rawCandidates={textCandidates}
+                rememberCommand={rememberCommand}
                 subscribeData={subscribeTerminalFrames}
                 subscribeStatus={window.api.onStatus}
                 active={workspaceTab === 'terminal'}
@@ -1754,6 +1785,7 @@ function App(): React.JSX.Element {
                 display={interactionDisplay}
                 onInput={(port, bytes) => sendCommandData(bytesToHex(bytes), true, null, port)}
                 command={{
+                  candidates: sendHex ? hexCandidates : textCandidates,
                   text: sendText,
                   hex: sendHex,
                   crcEnabled: sendCrcEnabled,
@@ -1764,7 +1796,7 @@ function App(): React.JSX.Element {
                   onCrcEnabledChange: setSendCrcEnabled,
                   onCrcModeChange: setSendCrcMode,
                   onLineEndingChange: setSendLineEnding,
-                  onSend: () => send()
+                  onSend: sendDraft
                 }}
                 framing={{
                   value:
@@ -1835,6 +1867,7 @@ function App(): React.JSX.Element {
                 />
               </div>
               <SendPanel
+                candidates={sendHex ? hexCandidates : textCandidates}
                 text={sendText}
                 hex={sendHex}
                 lineEnding={sendLineEnding}

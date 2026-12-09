@@ -16,8 +16,12 @@ import {
 import type { TerminalFramingOptions } from './SerialTerminalFraming'
 import { SerialTerminalSettings } from './SerialTerminalSettings'
 import './serial-terminal.css'
+import { matchCommands, type CommandCandidate } from '../command-completion'
+import { CommandSuggestions } from './CommandSuggestions'
 
 type Props = TerminalTransport & {
+  rawCandidates: CommandCandidate[]
+  rememberCommand: (text: string, hex: boolean) => void
   active: boolean
   openedPorts: string[]
   port: string
@@ -37,12 +41,14 @@ export function SerialTerminal(props: Props): React.JSX.Element {
   const {
     host,
     commandInput,
+    rawPrompt,
     notice,
     copySelection,
     pasteClipboard,
     clearScreen: clearTerminal,
     selectAll
   } = useSerialTerminal({ ...props, connected, settings, editing })
+  const matches = rawPrompt ? matchCommands(props.rawCandidates, rawPrompt.prefix, true) : []
   /** 更新终端偏好并维持有效值。 */
   const changeSettings = (patch: Partial<TerminalSettings>): void => {
     setSettings((current) => normalizeTerminalSettings({ ...current, ...patch }))
@@ -117,6 +123,9 @@ export function SerialTerminal(props: Props): React.JSX.Element {
             inputRef={commandInput}
             onCancel={() => setCompose(false)}
           />
+        )}
+        {rawPrompt && !editing && connected && props.active && matches.length > 0 && (
+          <CommandSuggestions key={rawPrompt.prefix} {...rawPrompt} items={matches} />
         )}
       </div>
       {menu && props.active && (

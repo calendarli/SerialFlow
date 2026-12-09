@@ -71,6 +71,47 @@ export async function checkSerialTerminal(
   await run('document.querySelector(".send-button").click()')
   await until(() => received().length >= commandStart + commandBytes.length, 'ASCII 追加 BEF8')
   assert.deepEqual(received().subarray(commandStart), commandBytes)
+  /** 用真实输入和 Tab 验证候选只修改草稿。 */
+  const completeDraft = async (
+    selector: string,
+    prefix: string,
+    expected: string
+  ): Promise<void> => {
+    const start = received().length
+    await run(`document.querySelector(${JSON.stringify(selector)}).select()`)
+    await window.webContents.insertText(prefix)
+    await until(
+      () =>
+        run(
+          `document.querySelector('.command-suggestions [aria-selected=true] span')?.textContent === ${JSON.stringify(expected)}`
+        ),
+      '显示最高权重命令'
+    )
+    key('Tab')
+    await until(
+      () =>
+        run(
+          `document.querySelector(${JSON.stringify(selector)}).value === ${JSON.stringify(expected)}`
+        ),
+      'Tab 补全草稿'
+    )
+    assert.equal(received().length, start)
+  }
+  await completeDraft('.sender textarea', 'GE', 'GET(DEV_NAME),,')
+  // 同前缀的另一条命令使用两次后应升到第一位，次数通过真实发送入口写入本机历史。
+  await run('document.querySelector(".sender textarea").select()')
+  await window.webContents.insertText('GET TIME')
+  for (const count of [1, 2]) {
+    await run('document.querySelector(".send-button").click()')
+    await until(
+      () =>
+        run(
+          `JSON.parse(localStorage.getItem('serialflow.commandHistory')).some(row => row.text === 'GET TIME' && row.count === ${count})`
+        ),
+      '成功发送后更新权重'
+    )
+  }
+  await completeDraft('.sender textarea', 'GE', 'GET TIME')
 
   // 切换算法并开启换行，确认终端键盘直输不继承这些设置。
   await run(`(() => { const select = document.querySelector('.crc-select'); select.value = 'modbus'; select.dispatchEvent(new Event('change', {bubbles:true})); })();
@@ -139,6 +180,7 @@ export async function checkSerialTerminal(
     '草稿跟随设备光标到第二行'
   )
   const terminalSendStart = received().length
+  await completeDraft('[aria-label="终端命令"]', 'ub', 'ubuntu')
   writeFileSync(
     join(process.cwd(), '.tmp/ui-smoke/serial-terminal-inline.png'),
     (await window.capturePage()).toPNG()
@@ -221,8 +263,25 @@ export async function checkSerialTerminal(
   send('\x1b[2J\x1b[H\x1b[32mlogin:\x1b[0m ')
   await until(async () => String(await screen()).includes('login:'), 'ANSI 登录提示')
   assert(!String(await screen()).includes('[32m'), 'ANSI 序列不应作为普通文本显示')
-  const start = received().length
   await run('document.querySelector(".xterm-helper-textarea").focus()')
+  const completionStart = received().length
+  typeText('ub')
+  await until(
+    () =>
+      run(
+        'document.querySelector(".command-suggestions [aria-selected=true] span")?.textContent === "ubuntu"'
+      ),
+    '逐键输入回显后提示'
+  )
+  key('Tab')
+  await until(() => received().subarray(completionStart).toString() === 'ubuntu', '仅追加候选后缀')
+  key('Return')
+  await until(
+    () => received().subarray(completionStart).toString() === 'ubuntu\r',
+    '接受候选后单独回车'
+  )
+  send('\r\nlogin: ')
+  const start = received().length
   typeText('root')
   key('Return')
   key('Up')
@@ -231,7 +290,9 @@ export async function checkSerialTerminal(
   await until(() => received().length >= start + expected.length, '按键发送')
   assert.deepEqual(received().subarray(start), expected, '输入必须按序原样发送，不带 CRC 或额外 LF')
   await until(async () => String(await screen()).includes('root'), '设备回显')
-  assert.equal(String(await screen()).split('root').length - 1, 1, '不得叠加本地回显')
+  // 只统计屏幕行，读屏器的实时播报区域会再次包含刚输出的字符。
+  const visibleRows = await run('document.querySelector(".xterm-accessibility-tree").textContent')
+  assert.equal(String(visibleRows).split('root').length - 1, 1, '不得叠加本地回显')
 
   setEcho(false)
   const passwordStart = received().length

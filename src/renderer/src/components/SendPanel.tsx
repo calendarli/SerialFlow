@@ -3,11 +3,14 @@ import { FirmwareFlashPanel } from './FirmwareFlashPanel'
 import { useEffect, useRef, useState } from 'react'
 import type { CrcMode } from '../types'
 import { FloatingPanel } from './FloatingPanel'
+import { CommandTextarea } from './CommandSuggestions'
+import type { CommandCandidate } from '../command-completion'
 
 type LineEnding = '' | '\n' | '\r' | '\n\r' | '\r\n'
 type Progress = Parameters<Parameters<typeof window.api.onFileTransferProgress>[0]>[0]
 
 type Props = {
+  candidates: CommandCandidate[]
   text: string
   hex: boolean
   lineEnding: LineEnding
@@ -170,9 +173,10 @@ export function SendPanel(props: Props): React.JSX.Element {
 
       {mode === 'message' ? (
         <>
-          <textarea
+          <CommandTextarea
+            candidates={props.candidates}
             value={props.text}
-            onChange={(event) => props.onTextChange(event.target.value)}
+            onTextChange={props.onTextChange}
             placeholder={props.hex ? '例如：01 03 00 00 00 02' : '输入要发送的数据…'}
           />
           <div className="send-bottom-bar">

@@ -9,7 +9,12 @@ type Session = {
 }
 type Options = {
   getCommand: (id: number) => SavedCommand | undefined
-  send: (command: SavedCommand, phase: CommandPhase, current: () => boolean) => Promise<boolean>
+  send: (
+    command: SavedCommand,
+    phase: CommandPhase,
+    current: () => boolean,
+    manual: boolean
+  ) => Promise<boolean>
   onChange: (autoIds: Set<number>, holdIds: Set<number>) => void
   onError: (error: unknown) => void
 }
@@ -36,12 +41,13 @@ export class CommandRunner {
   private enqueue(
     command: SavedCommand,
     phase: CommandPhase,
-    current: () => boolean
+    current: () => boolean,
+    manual = false
   ): Promise<boolean> {
     const previous = this.queues.get(command.id) || Promise.resolve(true)
     const task = previous
       .catch(() => false)
-      .then(() => (current() ? this.options.send(command, phase, current) : false))
+      .then(() => (current() ? this.options.send(command, phase, current, manual) : false))
     this.queues.set(command.id, task)
     const cleanup = (): void => {
       if (this.queues.get(command.id) === task) this.queues.delete(command.id)
@@ -68,7 +74,12 @@ export class CommandRunner {
 
   private async sendMain(session: Session): Promise<void> {
     try {
-      const success = await this.enqueue(session.command, 'press', () => this.current(session))
+      const success = await this.enqueue(
+        session.command,
+        'press',
+        () => this.current(session),
+        session.count === 0
+      )
       if (!this.current(session)) return
       if (!success) return void this.stop(session.command.id)
       session.count++

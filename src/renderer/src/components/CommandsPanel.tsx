@@ -34,6 +34,7 @@ type Props = {
   ) => Promise<boolean>
   onImport: (imported: QuickCommandImport, options: QuickCommandImportOptions) => boolean
   onExport: () => void
+  rememberCommand: (text: string, hex: boolean) => void
 }
 type Draft = {
   name: string
@@ -197,14 +198,20 @@ export const CommandsPanel = memo(function CommandsPanel(props: Props): React.JS
   const propsRef = useRef(props)
   const lifecycleRef = useRef(0)
   const sendPreparedRef = useRef<
-    (command: SavedCommand, phase: CommandPhase, current: () => boolean) => Promise<boolean>
+    (
+      command: SavedCommand,
+      phase: CommandPhase,
+      current: () => boolean,
+      manual: boolean
+    ) => Promise<boolean>
   >(async () => false)
   const [programRuntime] = useState(() => new CommandProgramRuntime())
   const [runner] = useState(
     () =>
       new CommandRunner({
         getCommand: (id) => propsRef.current.commands.find((command) => command.id === id),
-        send: (command, phase, current) => sendPreparedRef.current(command, phase, current),
+        send: (command, phase, current, manual) =>
+          sendPreparedRef.current(command, phase, current, manual),
         onChange: (auto, held) => {
           setActiveAutoSendIds(auto)
           setActiveHoldIds(held)
@@ -241,7 +248,8 @@ export const CommandsPanel = memo(function CommandsPanel(props: Props): React.JS
   const sendPreparedCommand = async (
     command: SavedCommand,
     phase: CommandPhase,
-    current: () => boolean
+    current: () => boolean,
+    manual: boolean
   ): Promise<boolean> => {
     if (!current() || !propsRef.current.connected) return false
     if (
@@ -266,7 +274,14 @@ export const CommandsPanel = memo(function CommandsPanel(props: Props): React.JS
       return propsRef.current.onSend(bytes, command.hex, command.crcMode, command.targetPort)
     }
     if (!current()) return false
-    return propsRef.current.onSend(text, command.hex, command.crcMode, command.targetPort)
+    const success = await propsRef.current.onSend(
+      text,
+      command.hex,
+      command.crcMode,
+      command.targetPort
+    )
+    if (success && manual) propsRef.current.rememberCommand(text, command.hex)
+    return success
   }
   useEffect(() => {
     propsRef.current = props
