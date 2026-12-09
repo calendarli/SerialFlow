@@ -17,6 +17,7 @@ import { ReceivePanel } from './components/ReceivePanel'
 import { PlotPanel } from './components/PlotPanel'
 import { LissajousPanel } from './components/LissajousPanel'
 import { SerialTerminal } from './components/SerialTerminal'
+import type { TerminalTraffic, TerminalTransport } from './use-serial-terminal'
 import { PlotStore } from './plot-store'
 import { ModbusPanel } from './components/ModbusPanel'
 import { AutoReplyPanel } from './components/AutoReplyPanel'
@@ -606,14 +607,17 @@ function App(): React.JSX.Element {
   })
   const autoSendCompletedRef = useRef(0)
   const serialFramerRef = useRef(new SerialFramer())
-  const terminalFrameListener = useRef<Parameters<Window['api']['onData']>[0] | null>(null)
-  /** 将既有分帧管线的输出交给终端，避免建立第二套分帧器。 */
-  const subscribeTerminalFrames = useCallback<Window['api']['onData']>((listener) => {
-    terminalFrameListener.current = listener
-    return () => {
-      if (terminalFrameListener.current === listener) terminalFrameListener.current = null
-    }
-  }, [])
+  const terminalListener = useRef<((event: TerminalTraffic) => void) | null>(null)
+  /** 将实际写入和既有分帧管线的输出交给当前终端。 */
+  const subscribeTerminalTraffic = useCallback<TerminalTransport['subscribeTraffic']>(
+    (listener) => {
+      terminalListener.current = listener
+      return () => {
+        if (terminalListener.current === listener) terminalListener.current = null
+      }
+    },
+    []
+  )
   const framingSignaturesRef = useRef(new Map<string, string>())
   const autoReplyErrorCountsRef = useRef(new Map<number, number>())
   const autoReplyGroupsRef = useRef(autoReplyGroups)
@@ -837,7 +841,15 @@ function App(): React.JSX.Element {
           showProblem('发送内容不能为空；如需发送换行，请启用“加回车换行”')
           return false
         }
-        await window.api.write(targetPort, bytesToBase64(bytes))
+        const written = window.api.write(targetPort, bytesToBase64(bytes))
+        terminalListener.current?.({
+          direction: 'tx',
+          path: targetPort,
+          bytes,
+          hex: effectiveHex,
+          written
+        })
+        await written
         queueInteraction(
           'tx',
           targetPort,
@@ -934,7 +946,7 @@ function App(): React.JSX.Element {
 
   useEffect(() => {
     const processReceivedFrame = (sourcePort: string, bytes: Uint8Array): void => {
-      terminalFrameListener.current?.({ path: sourcePort, chunks: [bytes] })
+      terminalListener.current?.({ direction: 'rx', path: sourcePort, chunks: [bytes] })
       let decoder = textDecoders.current.get(sourcePort)
       if (!decoder) {
         decoder = new TextDecoder()
@@ -1805,7 +1817,7 @@ function App(): React.JSX.Element {
               <SerialTerminal
                 rawCandidates={textCandidates}
                 rememberCommand={rememberCommand}
-                subscribeData={subscribeTerminalFrames}
+                subscribeTraffic={subscribeTerminalTraffic}
                 subscribeStatus={window.api.onStatus}
                 active={workspaceTab === 'terminal'}
                 openedPorts={openedPortList}

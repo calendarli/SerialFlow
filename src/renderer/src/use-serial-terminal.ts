@@ -2,12 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { InteractionTextDecoder, type InteractionDisplay } from './interaction-settings'
-import { encodeSerialData } from './serial-utils'
+import { bytesToHex, encodeSerialData } from './serial-utils'
 import type { TerminalSettings } from './terminal-settings'
 import { trackTerminalCommand, type RawPrompt } from './terminal-completion'
 
+export type TerminalTraffic =
+  | { direction: 'rx'; path: string; chunks: Uint8Array[] }
+  | { direction: 'tx'; path: string; bytes: Uint8Array; hex: boolean; written: Promise<unknown> }
+
 export type TerminalTransport = {
-  subscribeData: Window['api']['onData']
+  subscribeTraffic: (listener: (event: TerminalTraffic) => void) => () => void
   subscribeStatus: Window['api']['onStatus']
   onInput: (port: string, bytes: Uint8Array) => Promise<boolean>
 }
@@ -16,6 +20,7 @@ type Options = TerminalTransport & {
   port: string
   connected: boolean
   editing: boolean
+  compose: boolean
   rememberCommand: (text: string, hex: boolean) => void
   command: { onTextChange: (text: string) => void }
   display: InteractionDisplay
@@ -35,7 +40,7 @@ type TerminalController = {
 
 /** 适配 xterm 的显示与输入生命周期，通过注入接口复用已有串口通讯。 */
 export function useSerialTerminal(props: Options): TerminalController {
-  const { settings, connected, subscribeData, subscribeStatus } = props
+  const { settings, connected, subscribeTraffic, subscribeStatus } = props
   const host = useRef<HTMLDivElement>(null)
   const commandInput = useRef<HTMLTextAreaElement>(null)
   const terminal = useRef<Terminal | null>(null)
@@ -47,6 +52,11 @@ export function useSerialTerminal(props: Options): TerminalController {
   const settingsRef = useRef(settings)
   const [rawPrompt, setRawPrompt] = useState<RawPrompt | null>(null)
   const tracking = useRef<ReturnType<typeof trackTerminalCommand> | null>(null)
+  const transcriptVersion = useRef(0)
+
+  useLayoutEffect(() => {
+    transcriptVersion.current += 1
+  }, [props.compose, props.port])
 
   useLayoutEffect(() => {
     latest.current = props
@@ -92,6 +102,7 @@ export function useSerialTerminal(props: Options): TerminalController {
 
   /** 清理本地屏幕，不发送设备命令。 */
   const clearScreen = (): void => {
+    transcriptVersion.current += 1
     tracking.current?.reset()
     terminal.current?.reset()
     if (commandInput.current) commandInput.current.focus()
@@ -205,12 +216,44 @@ export function useSerialTerminal(props: Options): TerminalController {
       if (latest.current.active && settingsRef.current.copyOnSelect && term.hasSelection())
         void copySelection()
     })
-    const offData = subscribeData(({ path, chunks }) => {
+    let transcript = Promise.resolve()
+    /** 按收发顺序写入记录，快速应答也排在成功发送的指令之后。 */
+    const record = (prefix: string, content: string | Promise<string | null>): void => {
+      const version = transcriptVersion.current
+      transcript = transcript.then(async () => {
+        const text = await content
+        if (text === null || disposed || version !== transcriptVersion.current) return
+        // 控制字节按可见形式显示，避免设备回车或转义序列覆盖前面的记录。
+        const visible = text.replace(/\p{Cc}/gu, (ch) => {
+          if (ch === '\r') return '\\r'
+          if (ch === '\n') return '\\n'
+          if (ch === '\t') return '\\t'
+          return '\\x' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
+        })
+        term.writeln(prefix + ': ' + visible)
+      })
+    }
+    const offData = subscribeTraffic((event) => {
       const current = latest.current
-      if (path !== current.port || !current.connected) return
-      // 显示上层交付的数据帧，不受日志 ASCII/HEX 或条件暂停影响。
-      for (const chunk of chunks)
-        term.write(decoder.current.decode(path, chunk, current.display.encoding))
+      if (event.path !== current.port || !current.connected) return
+      if (event.direction === 'tx') {
+        if (current.compose) {
+          record(
+            'T',
+            event.written.then(
+              () => (event.hex ? bytesToHex(event.bytes) : new TextDecoder().decode(event.bytes)),
+              () => null
+            )
+          )
+        }
+        return
+      }
+      for (const chunk of event.chunks) {
+        const text = decoder.current.decode(event.path, chunk, current.display.encoding)
+        if (!text) continue
+        if (current.compose) record('R', text)
+        else term.write(text)
+      }
     })
     const offStatus = subscribeStatus(({ path }) => {
       if (path !== latest.current.port) return
@@ -243,7 +286,7 @@ export function useSerialTerminal(props: Options): TerminalController {
   }, [
     props.port,
     props.display.encoding,
-    subscribeData,
+    subscribeTraffic,
     subscribeStatus,
     copySelection,
     pasteClipboard
@@ -308,10 +351,17 @@ export function useSerialTerminal(props: Options): TerminalController {
   ])
 
   useEffect(() => {
+    // 从逐键控制台切回时，让命令记录和输入提示从新行开始。
+    const term = terminal.current
+    if (props.compose && term && term.buffer.active.cursorX > 0) term.write('\r\n')
+  }, [props.compose])
+
+  useEffect(() => {
     const term = terminal.current
     const input = commandInput.current
+    const prompt = input?.parentElement
     const screen = host.current?.querySelector<HTMLElement>('.xterm-screen')
-    if (!props.editing || !term || !input || !screen) return
+    if (!props.editing || !term || !input || !prompt || !screen) return
 
     /** 按当前字符网格定位草稿，让异步设备输出和窗口缩放带动输入位置。 */
     const position = (): void => {
@@ -319,18 +369,18 @@ export function useSerialTerminal(props: Options): TerminalController {
       const cellWidth = screen.clientWidth / term.cols
       const cellHeight = screen.clientHeight / term.rows
       const row = buffer.baseY + buffer.cursorY - buffer.viewportY
-      input.hidden = row < 0 || row >= term.rows
+      prompt.hidden = row < 0 || row >= term.rows
       // 行末空间不足时从下一行开始，最底行保留一个可编辑位置。
       const wrap = term.cols - buffer.cursorX < 2
       const x = wrap ? 0 : buffer.cursorX * cellWidth
       const y = Math.min(row + Number(wrap), term.rows - 1) * cellHeight
-      input.style.left = `${x}px`
-      input.style.top = `${y}px`
-      input.style.width = `${screen.clientWidth - x}px`
-      input.style.maxHeight = `${Math.max(cellHeight, screen.clientHeight - y)}px`
-      input.style.lineHeight = `${cellHeight}px`
-      input.style.fontSize = `${term.options.fontSize}px`
-      input.style.fontFamily = term.options.fontFamily || 'monospace'
+      prompt.style.left = `${x}px`
+      prompt.style.top = `${y}px`
+      prompt.style.width = `${screen.clientWidth - x}px`
+      prompt.style.maxHeight = `${Math.max(cellHeight, screen.clientHeight - y)}px`
+      prompt.style.lineHeight = `${cellHeight}px`
+      prompt.style.fontSize = `${term.options.fontSize}px`
+      prompt.style.fontFamily = term.options.fontFamily || 'monospace'
     }
     term.scrollToBottom()
     position()

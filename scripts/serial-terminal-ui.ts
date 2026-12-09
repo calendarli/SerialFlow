@@ -35,6 +35,11 @@ export async function checkSerialTerminal(
   /** 读取无障碍文本，覆盖终端实际解析后的屏幕内容。 */
   const screen = (): Promise<unknown> =>
     run('document.querySelector(".xterm-accessibility")?.textContent || ""')
+  /** 按实际显示顺序读取终端行，排除读屏器的重复播报。 */
+  const transcriptRows = (): Promise<string[]> =>
+    window.webContents.executeJavaScript(
+      `Array.from(document.querySelectorAll('.xterm-accessibility-tree [role=listitem]'), el => el.textContent.replaceAll(' ', ' ').trimEnd())`
+    )
   /** 向已聚焦的终端发送真实键盘事件。 */
   const key = (keyCode: string, modifiers: KeyboardInputEvent['modifiers'] = []): void => {
     window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
@@ -191,6 +196,20 @@ export async function checkSerialTerminal(
     '按 Enter 一次发送整条指令'
   )
   assert.deepEqual(received().subarray(draftStart), draftBytes)
+  const draftTx = 'T: ' + draftBytes.toString().replace('\r\n', '\\r\\n')
+  await until(
+    async () => (await transcriptRows()).includes(draftTx),
+    '无回显也显示成功发送的整条指令'
+  )
+  await until(
+    () => run('document.querySelector("[aria-label=终端命令]").value === ""'),
+    '成功发送后出现空草稿'
+  )
+  send('OK')
+  await until(async () => {
+    const rows = await transcriptRows()
+    return rows[rows.indexOf(draftTx) + 1] === 'R: OK'
+  }, '回复另起一行并标记 R')
   setEcho(true)
   assert.equal(await run('document.querySelector(".serial-terminal-settings").open'), false)
   assert.equal(
@@ -213,17 +232,19 @@ export async function checkSerialTerminal(
     () => run('document.activeElement?.getAttribute("aria-label") === "终端命令"'),
     '内联命令获得焦点'
   )
-  send('\x1b[2J\x1b[H\r\nCMD> ')
-  await until(async () => String(await screen()).includes('CMD>'), '设备在编辑期间输出提示符')
   await until(
     () =>
       run(`(() => {
     const input = document.querySelector('[aria-label="终端命令"]').getBoundingClientRect();
     const grid = document.querySelector('.xterm-screen').getBoundingClientRect();
-    const line = parseFloat(getComputedStyle(document.querySelector('[aria-label="终端命令"]')).lineHeight);
-    return input.left > grid.left && input.right <= grid.right + 1 && Math.abs(input.top - grid.top - line) < 2;
+    const prompt = document.querySelector('.terminal-command-prompt span');
+    const line = parseFloat(getComputedStyle(prompt).lineHeight);
+    const rows = Array.from(document.querySelectorAll('.xterm-accessibility-tree [role=listitem]'));
+    const reply = rows.findIndex(el => el.textContent.replaceAll(' ',' ').trimEnd() === 'R: OK');
+    return reply >= 0 && prompt.textContent === '>' && input.left >= prompt.getBoundingClientRect().right &&
+      input.right <= grid.right + 1 && Math.abs(input.top - grid.top - (reply + 1) * line) < 2;
   })()`),
-    '草稿跟随设备光标到第二行'
+    '输入提示位于回复的下一行'
   )
   const terminalSendStart = received().length
   await completeDraft('[aria-label="终端命令"]', 'ub', 'ubuntu')
@@ -237,6 +258,11 @@ export async function checkSerialTerminal(
     '终端发送栏 ASCII/CRC/换行'
   )
   assert.deepEqual(received().subarray(terminalSendStart), Buffer.from(logBytes))
+  await until(async () => {
+    const rows = await transcriptRows()
+    const tx = rows.lastIndexOf('T: ubuntu\\r\\nC7A8')
+    return tx >= 0 && rows[tx + 1] === 'R: ubuntu\\r\\nC7A8'
+  }, '快速设备回显按 T、R 顺序显示')
   await run('document.querySelector("[aria-label=终端命令格式]").click()')
   await run(
     `(() => { const ending = document.querySelector('[aria-label="终端命令追加"]'); ending.value = ''; ending.dispatchEvent(new Event('change', {bubbles:true})); })()`
@@ -258,8 +284,12 @@ export async function checkSerialTerminal(
   key('Return')
   await until(() => received().length >= hexSendStart + hexBytes.length, '终端发送栏 HEX/CRC')
   assert.deepEqual(received().subarray(hexSendStart), Buffer.from(hexBytes))
+  await until(
+    async () => (await transcriptRows()).includes('T: ' + bytesToHex(hexBytes)),
+    'HEX 记录包含实际 CRC 字节'
+  )
   await run('document.querySelector("#workspace-tab-interaction").click()')
-  assert.equal(await run('document.querySelector(".sender textarea").value'), '41\n42')
+  assert.equal(await run('document.querySelector(".sender textarea").value'), '')
   assert.equal(await run('document.querySelector(".send-crc-toggle input").checked'), true)
   await run('document.querySelector("#workspace-tab-terminal").click()')
   await until(

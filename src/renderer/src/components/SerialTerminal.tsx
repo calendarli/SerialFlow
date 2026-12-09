@@ -47,7 +47,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
     pasteClipboard,
     clearScreen: clearTerminal,
     selectAll
-  } = useSerialTerminal({ ...props, connected, settings, editing })
+  } = useSerialTerminal({ ...props, connected, settings, editing, compose })
   const matches = rawPrompt ? matchCommands(props.rawCandidates, rawPrompt.prefix, true) : []
   /** 更新终端偏好并维持有效值。 */
   const changeSettings = (patch: Partial<TerminalSettings>): void => {

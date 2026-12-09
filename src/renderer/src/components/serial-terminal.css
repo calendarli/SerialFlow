@@ -56,9 +56,25 @@
   width: 80px;
 }
 
-.terminal-inline-command {
+.terminal-command-prompt {
   position: absolute;
   z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 1ch;
+  color: var(--terminal-fg);
+  background: var(--terminal-bg);
+}
+
+.terminal-command-prompt[hidden] {
+  display: none;
+}
+
+.terminal-inline-command {
+  flex: 1;
+  min-width: 0;
+  max-height: inherit;
+  font: inherit;
   box-sizing: border-box;
   field-sizing: content;
   min-height: 1lh;
