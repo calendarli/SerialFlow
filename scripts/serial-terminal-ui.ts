@@ -257,9 +257,9 @@ export async function checkSerialTerminal(
     const rows = Array.from(document.querySelectorAll('.xterm-accessibility-tree [role=listitem]'));
     const reply = rows.findIndex(el => el.textContent.replaceAll('\\u00a0',' ').trimEnd() === 'Type HELP for available commands.');
     return reply >= 0 && prompt.textContent === ${JSON.stringify(promptText)} && Math.abs(input.left - prompt.getBoundingClientRect().right) < 1 &&
-      input.right <= grid.right + 1 && Math.abs(input.top - grid.top - (reply + 1) * line) < 2;
+      input.right <= grid.right + 1 && Math.abs(input.top - grid.top - (reply + 2) * line) < 2;
   })()`),
-    '输入提示位于回复的下一行'
+    '回复与下一条输入提示之间留一行空白'
   )
   const terminalSendStart = received().length
   // 模拟编辑时收到设备回复，再验证历史导航可完整恢复未发送的草稿。
@@ -289,6 +289,8 @@ export async function checkSerialTerminal(
   key('c', ['control'])
   await until(async () => (await currentDraft()) === '', '取消当前草稿')
   assert.equal(received().length, terminalSendStart, '历史导航、清屏与取消均留在本地')
+  send('READY\r\n\r\n')
+  await until(async () => (await transcriptRows()).includes('READY'), '设备输出自带空行')
   await completeDraft('[aria-label="终端命令"]', 'ub', 'ubuntu')
   writeFileSync(
     join(process.cwd(), '.tmp/ui-smoke/serial-terminal-inline.png'),
@@ -303,7 +305,13 @@ export async function checkSerialTerminal(
   await until(async () => {
     const rows = await transcriptRows()
     const tx = rows.lastIndexOf(promptText + 'ubuntu')
-    return tx >= 0 && rows[tx + 1] === 'ubuntu' && rows[tx + 2] === 'C7A8'
+    return (
+      tx >= 2 &&
+      rows[tx - 2] === 'READY' &&
+      rows[tx - 1] === '' &&
+      rows[tx + 1] === 'ubuntu' &&
+      rows[tx + 2] === 'C7A8'
+    )
   }, '快速设备回显按命令和多行回复顺序显示')
   await run(
     "Array.from(document.querySelectorAll('.serial-terminal-settings label')).find(el => el.textContent.includes('显示收发标记')).querySelector('input').click()"

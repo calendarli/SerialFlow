@@ -274,8 +274,8 @@
 }
 
 .command-mode .serial-terminal-host {
-  /* 设备最后一行尚未换行时，为紧随其后的本地提示符预留空间。 */
-  height: calc(100% - 1.6em);
+  /* 输出滚到底部时，为分隔空行和可编辑的提示符各预留一行。 */
+  height: calc(100% - 3.2em);
 }
 
 .serial-terminal-host .terminal.xterm {

@@ -56,6 +56,14 @@ function outputOnCursorLine(term: Terminal): boolean {
   )
 }
 
+/** 计算普通提示符前的换行数，复用设备已有的空行，首屏和清屏后从第一行开始。 */
+function promptLineBreaks(term: Terminal): number {
+  if (outputOnCursorLine(term)) return 2
+  const buffer = term.buffer.active
+  const row = buffer.baseY + buffer.cursorY
+  return row > 0 && buffer.getLine(row - 1)?.translateToString(true) ? 1 : 0
+}
+
 /** 记录视图保留控制字节的可见表示。 */
 function visibleControls(text: string): string {
   return text.replace(/\p{Cc}/gu, (ch) => {
@@ -264,28 +272,35 @@ export function useSerialTerminal(props: Options): TerminalController {
     let transcript = Promise.resolve()
     let lastCompleteLine = -1
     /** 命令提交和异步应答共用队列；串口读到的半行可由后续数据继续写完。 */
-    const record = (content: string | Promise<string | null>, line: boolean): void => {
+    const record = (
+      content: string | Promise<string | null>,
+      kind: 'stream' | 'record' | 'prompt'
+    ): void => {
       const version = transcriptVersion.current
       transcript = transcript.then(async () => {
         const text = await content
         if (text === null || disposed || version !== transcriptVersion.current) return
-        if (!line) {
+        if (kind === 'stream') {
           term.write(text)
           lastCompleteLine = -1
           return
         }
-        // 只有流式输出可能留下半行；连续的完整记录可由 xterm 合并绘制。
-        if (lastCompleteLine !== version) {
+        // 已提交的命令与编辑中的提示符使用相同间距；连续的收发标记仍可合并绘制。
+        if (kind === 'prompt' || lastCompleteLine !== version) {
           await new Promise<void>((done) => term.write('', done))
           if (disposed || version !== transcriptVersion.current) return
-          if (outputOnCursorLine(term)) term.write('\r\n')
+          const breaks =
+            kind === 'prompt' ? promptLineBreaks(term) : Number(outputOnCursorLine(term))
+          if (breaks) term.write('\r\n'.repeat(breaks))
         }
         term.writeln(text)
         lastCompleteLine = version
       })
     }
-    blankLine.current = () =>
-      record(latest.current.settings.trafficLabels ? '>' : props.port + '>', true)
+    blankLine.current = () => {
+      const labels = latest.current.settings.trafficLabels
+      record(labels ? '>' : props.port + '>', labels ? 'record' : 'prompt')
+    }
     const offData = subscribeTraffic((event) => {
       const current = latest.current
       if (event.path !== current.port || !current.connected) return
@@ -297,7 +312,7 @@ export function useSerialTerminal(props: Options): TerminalController {
               () => submittedLine(event, labels),
               () => null
             ),
-            true
+            labels ? 'record' : 'prompt'
           )
         }
         return
@@ -305,7 +320,8 @@ export function useSerialTerminal(props: Options): TerminalController {
       for (const chunk of event.chunks) {
         const text = decoder.current.decode(event.path, chunk, current.display.encoding)
         if (!text) continue
-        if (current.compose) record(labels ? 'R: ' + visibleControls(text) : text, labels)
+        if (current.compose)
+          record(labels ? 'R: ' + visibleControls(text) : text, labels ? 'record' : 'stream')
         else term.write(text)
       }
     })
@@ -424,9 +440,11 @@ export function useSerialTerminal(props: Options): TerminalController {
     const position = (): void => {
       const buffer = term.buffer.active
       const cellHeight = screen.clientHeight / term.rows
+      const cursorRow = buffer.baseY + buffer.cursorY - buffer.viewportY
       const row =
-        buffer.baseY + buffer.cursorY - buffer.viewportY + Number(outputOnCursorLine(term))
-      prompt.hidden = row < 0 || row > term.rows
+        cursorRow +
+        (props.settings.trafficLabels ? Number(outputOnCursorLine(term)) : promptLineBreaks(term))
+      prompt.hidden = cursorRow < 0 || cursorRow >= term.rows
       const y = row * cellHeight
       prompt.style.left = '0'
       prompt.style.top = `${y}px`
@@ -445,7 +463,13 @@ export function useSerialTerminal(props: Options): TerminalController {
       render.dispose()
       scroll.dispose()
     }
-  }, [props.editing, props.port, props.command.hex, props.display.encoding])
+  }, [
+    props.editing,
+    props.port,
+    props.command.hex,
+    props.display.encoding,
+    props.settings.trafficLabels
+  ])
 
   /** 单击输出后返回末行编辑，保留拖选的输出内容供复制。 */
   const focusCommand = (): void => {
