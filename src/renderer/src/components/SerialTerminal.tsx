@@ -36,7 +36,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
   const [settings, setSettings] = useState(loadTerminalSettings)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const connected = props.openedPorts.includes(props.port)
-  const [compose, setCompose] = useState(false)
+  const [compose, setCompose] = useState(true)
   const editing = compose && props.active && connected
   const {
     host,
@@ -87,7 +87,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         openedPorts={props.openedPorts}
         connected={connected}
         compose={compose}
-        onToggleCompose={() => setCompose(!compose)}
+        onComposeChange={setCompose}
         encoding={props.display.encoding}
         settingsControl={
           <SerialTerminalSettings
@@ -106,6 +106,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         <div
           className="serial-terminal-host"
           ref={host}
+          onClick={() => commandInput.current?.focus({ preventScroll: true })}
           onContextMenuCapture={(event) => {
             event.preventDefault()
             event.stopPropagation()
@@ -117,13 +118,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
               })
           }}
         />
-        {editing && (
-          <SerialTerminalCommandInput
-            {...props.command}
-            inputRef={commandInput}
-            onCancel={() => setCompose(false)}
-          />
-        )}
+        {editing && <SerialTerminalCommandInput {...props.command} inputRef={commandInput} />}
         {rawPrompt && !editing && connected && props.active && matches.length > 0 && (
           <CommandSuggestions key={rawPrompt.prefix} {...rawPrompt} items={matches} />
         )}
@@ -164,7 +159,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
       )}
       <div className="workspace-statusbar" role="status">
         {editing
-          ? '整条命令 · Enter 发送 · Shift+Enter 换行 · Esc 返回键盘直输'
+          ? '整条命令 · Enter 发送 · Shift+Enter 换行 · Tab 补全'
           : notice || '设备回显 · Ctrl+C 中断 · Ctrl+Shift+C/V 复制/粘贴 · Ctrl+右键打开菜单'}
       </div>
     </section>

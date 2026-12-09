@@ -6,7 +6,7 @@ type Props = {
   openedPorts: string[]
   connected: boolean
   compose: boolean
-  onToggleCompose: () => void
+  onComposeChange: (compose: boolean) => void
   encoding: string
   settingsControl: ReactNode
   onPortChange: (port: string) => void
@@ -41,14 +41,15 @@ export function SerialTerminalToolbar(props: Props): React.JSX.Element {
         {connected ? '已连接' : '未连接，请先打开串口'} · {props.encoding.toUpperCase()}
       </span>
       <div className="workspace-toolbar-actions serial-terminal-actions">
-        <button
-          type="button"
-          aria-pressed={props.compose}
+        <select
+          aria-label="终端输入方式"
+          value={props.compose ? 'command' : 'direct'}
           disabled={!connected}
-          onClick={props.onToggleCompose}
+          onChange={(event) => props.onComposeChange(event.target.value === 'command')}
         >
-          整条命令
-        </button>
+          <option value="command">整条命令</option>
+          <option value="direct">逐键直输</option>
+        </select>
         <button type="button" title="复制选中（Ctrl+Shift+C）" onClick={() => void copySelection()}>
           <Copy size={14} />
           复制选中

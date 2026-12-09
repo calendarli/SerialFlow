@@ -224,12 +224,12 @@ export default function Manual(): React.JSX.Element {
             <ul>
               <li>
                 采用参考 MobaXterm 的深色终端和 ANSI
-                配色，可切换浅色、调整字号。支持光标移动、方向键、Tab、Ctrl+C 和粘贴。Enter 默认发送
+                配色，可切换浅色、调整字号。工具栏选择“逐键直输”后支持方向键、Tab、Ctrl+C 和粘贴。此模式下 Enter 默认发送
                 CR，可在终端设置中改为 CRLF 或 LF；Backspace 可选 DEL (7F) 或 BS (08)。键盘输入采用
                 UTF-8，不附加 CRC 或发送区设置的换行。
               </li>
               <li>
-                只显示设备回显，不在本地重复显示输入；密码是否回显由设备决定。Ctrl+C
+                逐键直输只显示设备回显，密码是否回显由设备决定。Ctrl+C
                 发给设备；Ctrl+Shift+C/V 或 Ctrl+Insert/Shift+Insert
                 用于复制/粘贴，也可使用工具栏按钮。默认选中自动复制、右键粘贴，均可在设置中关闭；Ctrl/Shift+右键打开复制、粘贴、全选和清屏菜单。
               </li>
@@ -238,8 +238,8 @@ export default function Manual(): React.JSX.Element {
                 HEX、时间戳和条件暂停不影响终端显示。
               </li>
               <li>
-                连接后默认逐键直输。点击工具栏“整条命令”可在当前终端光标处编辑草稿，Enter
-                发送整条命令，Shift+Enter 换行，Esc 返回逐键直输。ASCII/HEX、CRC
+                连接后默认使用“整条命令”。点击终端即可在光标处编辑草稿，即使设备没有回显也能看到输入。输入完成后按 Enter
+                发送整条命令，Shift+Enter 在草稿中换行。ASCII/HEX、CRC
                 和追加换行位于“设置”的“整条命令发送”分组。草稿、发送配置和目标端口与数据收发页同步。
               </li>
               <li>
@@ -254,8 +254,7 @@ export default function Manual(): React.JSX.Element {
                 行回滚记录。
               </li>
               <li>
-                “清屏”仅重置终端显示，不向设备发送清屏命令。未连接时禁止终端输入并隐藏光标；重新连接后恢复光标和输入。首次打开没有提示时，可按
-                Enter 请求设备回显。终端偏好保存在本机；串口终端调整尺寸不会向远端发送窗口尺寸协议。
+                “清屏”仅重置终端显示，不向设备发送清屏命令。未连接时禁止终端输入并隐藏光标；重新连接后恢复光标和输入。登录控制台时，可在工具栏选择“逐键直输”，再按 Enter 请求设备回显。终端偏好保存在本机；串口终端调整尺寸不会向远端发送窗口尺寸协议。
               </li>
             </ul>
           </article>
@@ -420,7 +419,7 @@ export default function Manual(): React.JSX.Element {
                 例如，选择 ASCII、CRC-16/XMODEM 和“无追加”，输入 <code>GET(DEV_NAME),,</code>
                 会发送 <code>GET(DEV_NAME),,BEF8</code>。
               </li>
-              <li>自动发送可设置间隔和次数；次数为 0 时表示持续发送，直到手动停止。</li>
+              <li>自动发送按启动时确认的内容、格式和目标端口重复发送。编辑新草稿后，可停止并重新启动以更新命令。次数为 0 时持续发送，直到手动停止。</li>
             </ul>
           </article>
 

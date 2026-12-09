@@ -144,8 +144,54 @@ export async function checkSerialTerminal(
       run('document.querySelector(".interaction-entry.tx pre")?.textContent.includes("ubuntu")'),
     '历史 TX 切回文本'
   )
+  // 自动发送已确认的内容期间，切换到终端输入下一条命令。
+  await run(`document.querySelector('.send-options-trigger').click()`)
+  await run(`document.querySelector('.continuous-send').click();
+    document.querySelectorAll('.send-stepper input').forEach((input, index) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, index ? '3' : '500');
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+    });
+    document.querySelector('.send-options-trigger').click()`)
+  const repeatStart = received().length
+  setEcho(false)
+  await run('document.querySelector(".send-button").click()')
+  await until(() => received().length === repeatStart + logBytes.length, '连续发送第一条完整命令')
   await run('document.querySelector("#workspace-tab-terminal").click()')
   await until(() => run('document.querySelector(".xterm-screen")?.clientHeight > 100'), '终端布局')
+  await until(
+    () => run('document.activeElement?.getAttribute("aria-label") === "终端命令"'),
+    '默认进入整条命令编辑'
+  )
+  await run('document.querySelector("[aria-label=终端命令]").select()')
+  typeText('draft')
+  key('Escape')
+  await until(
+    () => run('document.querySelector("[aria-label=终端命令]")?.value === "draft"'),
+    '无设备回显时也能看到输入，Esc 保留草稿'
+  )
+  await until(
+    () => received().length >= repeatStart + 3 * logBytes.length,
+    '连续发送只重复已确认命令'
+  )
+  assert.deepEqual(
+    received().subarray(repeatStart),
+    Buffer.concat([logBytes, logBytes, logBytes].map((bytes) => Buffer.from(bytes)))
+  )
+  const draftStart = received().length
+  typeText('x')
+  await until(
+    () => run('document.querySelector("[aria-label=终端命令]")?.value === "draftx"'),
+    '继续编辑完整指令'
+  )
+  assert.equal(received().length, draftStart, '逐字输入期间 TX 不增加')
+  key('Return')
+  const draftBytes = Buffer.from(appendCrc(Buffer.from('draftx\r\n'), 'modbus', 'ascii'))
+  await until(
+    () => received().length >= draftStart + draftBytes.length,
+    '按 Enter 一次发送整条指令'
+  )
+  assert.deepEqual(received().subarray(draftStart), draftBytes)
+  setEcho(true)
   assert.equal(await run('document.querySelector(".serial-terminal-settings").open'), false)
   assert.equal(
     await run(`['终端配色', '终端命令格式', '终端命令 CRC', '终端命令追加', '终端分帧方式'].every(label =>
@@ -158,11 +204,11 @@ export async function checkSerialTerminal(
   assert.equal(await run('document.querySelectorAll(".sender").length'), 1, '原发送组件保持唯一')
   assert.equal(
     await run(
-      'document.querySelector(".sender").getBoundingClientRect().height === 0 && !document.querySelector("[aria-label=终端命令]")'
+      'document.querySelector(".sender").getBoundingClientRect().height === 0 && document.querySelector("[aria-label=终端输入方式]").value === "command"'
     ),
     true
   )
-  await run('document.querySelector(".serial-terminal-actions button[aria-pressed]").click()')
+  await run('document.querySelector(".serial-terminal-host").click()')
   await until(
     () => run('document.activeElement?.getAttribute("aria-label") === "终端命令"'),
     '内联命令获得焦点'
@@ -220,10 +266,11 @@ export async function checkSerialTerminal(
     () => run('document.activeElement?.getAttribute("aria-label") === "终端命令"'),
     '返回草稿'
   )
-  key('Escape')
+  await run(`(() => { const mode = document.querySelector('[aria-label="终端输入方式"]');
+    mode.value = 'direct'; mode.dispatchEvent(new Event('change', {bubbles:true})); })()`)
   await until(
     () => run('document.activeElement?.classList.contains("xterm-helper-textarea")'),
-    'Esc 恢复逐键直输和焦点'
+    '手动选择逐键直输后获得终端焦点'
   )
   await run('document.querySelector("[aria-label=终端命令格式]").click()')
   await run(

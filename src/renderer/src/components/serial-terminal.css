@@ -71,11 +71,6 @@
   color: var(--terminal-fg);
 }
 
-.serial-terminal-actions button[aria-pressed='true'] {
-  color: var(--primary);
-  background: var(--primary-soft);
-}
-
 .serial-terminal-panel[hidden] {
   display: none;
 }

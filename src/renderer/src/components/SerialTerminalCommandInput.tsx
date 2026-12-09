@@ -22,7 +22,6 @@ export type TerminalCommandOptions = {
 export function SerialTerminalCommandInput(
   props: TerminalCommandOptions & {
     inputRef: RefObject<HTMLTextAreaElement | null>
-    onCancel: () => void
   }
 ): React.JSX.Element {
   return (
@@ -37,9 +36,8 @@ export function SerialTerminalCommandInput(
       value={props.text}
       onTextChange={props.onTextChange}
       onKeyDown={async (event) => {
-        if (event.nativeEvent.isComposing) return
-        if (event.key === 'Escape') props.onCancel()
-        else if (event.key === 'Enter' && !event.shiftKey) {
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+        if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault()
           const input = event.currentTarget
           if (

@@ -812,6 +812,7 @@ function App(): React.JSX.Element {
       hex: boolean
       crcMode?: CrcMode | null
       targetPort?: string
+      lineEnding?: typeof sendLineEnding
     }): Promise<boolean> => {
       const targetPort = override?.targetPort || sendPort
       if (!targetPort || !openedPorts.has(targetPort)) {
@@ -822,8 +823,9 @@ function App(): React.JSX.Element {
         const source = override?.data ?? sendText
         const effectiveHex = override?.hex ?? sendHex
         let bytes = typeof source === 'string' ? encodeSerialData(source, effectiveHex) : source
-        if (!override && sendLineEnding) {
-          const suffix = new TextEncoder().encode(sendLineEnding)
+        const ending = override ? override.lineEnding : sendLineEnding
+        if (ending) {
+          const suffix = new TextEncoder().encode(ending)
           const merged = new Uint8Array(bytes.length + suffix.length)
           merged.set(bytes)
           merged.set(suffix, bytes.length)
@@ -867,6 +869,7 @@ function App(): React.JSX.Element {
     ]
   )
   const sendRef = useRef(send)
+  const repeatRequest = useRef<Parameters<typeof send>[0]>(undefined)
   /** 只为用户发起的发送计权，定时重复和后台协议继续使用原发送入口。 */
   const sendDraft = useCallback(async (): Promise<boolean> => {
     const success = await send()
@@ -1136,6 +1139,10 @@ function App(): React.JSX.Element {
         setAutoSend(false)
         setAutoSendRunning(false)
       }
+      if (!status.open && repeatRequest.current?.targetPort === status.path) {
+        repeatRequest.current = undefined
+        setAutoSendRunning(false)
+      }
     })
     const offError = window.api.onError((error) =>
       showError(error.message, `${error.path} 串口通信异常`)
@@ -1162,13 +1169,16 @@ function App(): React.JSX.Element {
   ])
 
   useEffect(() => {
-    if (!autoSendRunning || !connected) return
+    const request = repeatRequest.current
+    if (!autoSendRunning || !connected || !request) return
     let cancelled = false
     let timer = 0
     const period = Math.max(1, interval)
     let nextDeadline = performance.now() + period
     const run = async (): Promise<void> => {
-      const success = await send()
+      // 按启动时确认的命令重复，终端与发送栏后续编辑的草稿只在手动提交时发送。
+      const success = await sendRef.current(request)
+      if (cancelled) return
       if (!success) {
         setAutoSendRunning(false)
         return
@@ -1191,7 +1201,7 @@ function App(): React.JSX.Element {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [autoSendCount, autoSendRunning, connected, interval, send])
+  }, [autoSendCount, autoSendRunning, connected, interval])
 
   const triggerSend = useCallback(async (): Promise<void> => {
     if (autoSend && autoSendRunning) {
@@ -1201,6 +1211,13 @@ function App(): React.JSX.Element {
     }
     const success = await sendDraft()
     if (success && autoSend) {
+      repeatRequest.current = {
+        data: sendText,
+        hex: sendHex,
+        crcMode: sendCrcEnabled ? sendCrcMode : null,
+        lineEnding: sendLineEnding,
+        targetPort: sendPort
+      }
       autoSendCompletedRef.current = 1
       if (autoSendCount === 1) {
         setMessage('自动发送已完成，共发送 1 次')
@@ -1211,7 +1228,19 @@ function App(): React.JSX.Element {
         `自动发送已启动，周期 ${Math.max(1, interval)}ms，${autoSendCount === 0 ? '无限次数' : `共 ${autoSendCount} 次`}`
       )
     }
-  }, [autoSend, autoSendCount, autoSendRunning, interval, sendDraft])
+  }, [
+    autoSend,
+    autoSendCount,
+    autoSendRunning,
+    interval,
+    sendDraft,
+    sendText,
+    sendHex,
+    sendCrcEnabled,
+    sendCrcMode,
+    sendLineEnding,
+    sendPort
+  ])
 
   const changeAutoSend = useCallback((enabled: boolean): void => {
     setAutoSend(enabled)
