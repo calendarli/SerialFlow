@@ -336,6 +336,24 @@ app.whenReady().then(async () => {
       (await window.webContents.capturePage()).toPNG()
     )
     await checkLissajousAnalysis(window)
+    await run("document.querySelector('#xy-settings-tab-display').click()")
+    const points =
+      "Array.from(document.querySelectorAll('#xy-settings-display label')).find(label => label.textContent.includes('散点模式')).querySelector('input')"
+    await run(`if (!(${points}).checked) (${points}).click()`)
+    const restoredView = new Promise<void>((resolve) =>
+      window.webContents.once('did-finish-load', () => resolve())
+    )
+    window.webContents.reload()
+    await restoredView
+    await until(
+      () =>
+        run(
+          "document.querySelector('#xy-settings-tab-display')?.getAttribute('aria-selected') === 'true'"
+        ),
+      '恢复显示设置页'
+    )
+    assert.equal(await run(`(${points}).checked`), true)
+    assert.equal(await count(), 0)
     assert.deepEqual(errors, [])
     const report = { ...performanceReport, serialBurstSamples, errors }
     fs.writeFileSync(

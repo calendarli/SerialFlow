@@ -1,3 +1,4 @@
+import { useCollapsed } from '../user-preferences'
 import { useListReorder } from './useListReorder'
 import { ProgramCodeEditor } from './ProgramCodeEditor'
 import { useEffect, useRef, useState } from 'react'
@@ -98,7 +99,7 @@ export function AutoReplyPanel({
   const [groupDeletion, setGroupDeletion] = useState<{ id: number; targetId: number } | null>(null)
   const [groupError, setGroupError] = useState('')
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
-  const [collapsedRuleIds, setCollapsedRuleIds] = useState<Set<number>>(new Set())
+  const [collapsedRuleIds, setCollapsedRuleIds] = useCollapsed<number>('rules.collapsed', 0)
   const [menu, setMenu] = useState<{ x: number; y: number; ruleId: number | null } | null>(null)
   const modalRef = useRef<HTMLDivElement>(null)
 

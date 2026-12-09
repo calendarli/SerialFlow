@@ -1,3 +1,4 @@
+import { useChoice, useIntegerPreference, usePortPreference } from '../user-preferences'
 import { useEffect, useRef, useState } from 'react'
 import { appendCrc, base64ToBytes, bytesToHex } from '../serial-utils'
 import { ModbusClient } from '../modbus-client'
@@ -301,10 +302,10 @@ export function ModbusPanel({
     }
   })
   const [storageError, setStorageError] = useState(restored.error)
-  const [port, setPort] = useState('')
-  const [slave, setSlave] = useState(1)
+  const [port, setPort] = usePortPreference('modbus.port')
+  const [slave, setSlave] = useIntegerPreference('modbus.slave', 1, 1, 247)
   const functionCode = 3
-  const [wordOrder, setWordOrder] = useState<WordOrder>('cdab')
+  const [wordOrder, setWordOrder] = useChoice('modbus.wordOrder', 'cdab', ['cdab', 'abcd'])
   const [tables, setTables] = useState<ModbusTable[]>(
     () =>
       restored.data?.tables ?? [
@@ -348,7 +349,7 @@ export function ModbusPanel({
   const [registerDialog, setRegisterDialog] = useState<RegisterDialog | null>(null)
   const [openMenu, setOpenMenu] = useState<ModbusMenu | null>(null)
   const [settingsDialog, setSettingsDialog] = useState<CommunicationSettings | null>(null)
-  const [scanRate, setScanRate] = useState(1000)
+  const [scanRate, setScanRate] = useIntegerPreference('modbus.scanRate', 1000, 50, 60000)
   const [polling, setPolling] = useState(false)
   const [rangeInput, setRangeInput] = useState(() => ({
     startAddress: String(startAddress),
@@ -373,14 +374,14 @@ export function ModbusPanel({
   const [lastResponseMs, setLastResponseMs] = useState<number | null>(null)
   const clientRef = useRef(new ModbusClient())
   const [presetBusy, setPresetBusy] = useState(false)
-  const [sidebarTab, setSidebarTab] = useState<'shortcuts' | 'config'>('shortcuts')
+  const [sidebarTab, setSidebarTab] = useChoice('modbus.tab', 'shortcuts', ['shortcuts', 'config'])
   const presetRun = useRef({ busy: false, cancelled: false })
   const connectionRevision = useRef({ value: 0 })
   const onSendRef = useRef(onSend)
   useEffect(() => {
     onSendRef.current = onSend
   }, [onSend])
-  const targetPort = ports.includes(port) ? port : ports[0] || ''
+  const targetPort = port === null ? ports[0] || '' : ports.includes(port) ? port : ''
   const normalizedSlave = clampInteger(slave, 1, 247)
   const normalizedRate = clampInteger(scanRate, 50, 60000)
   const workspace: ModbusTablesWorkspace = {
@@ -423,7 +424,7 @@ export function ModbusPanel({
 
   const openCommunicationSettings = (): void => {
     setSettingsDialog({
-      port: targetPort,
+      port: port ?? targetPort,
       slave: normalizedSlave,
       wordOrder,
       scanRate: normalizedRate
@@ -1672,6 +1673,9 @@ export function ModbusPanel({
                   }
                 >
                   <option value="">选择已打开串口</option>
+                  {settingsDialog.port && !ports.includes(settingsDialog.port) && (
+                    <option value={settingsDialog.port}>{settingsDialog.port} · 未打开</option>
+                  )}
                   {ports.map((item) => (
                     <option key={item}>{item}</option>
                   ))}

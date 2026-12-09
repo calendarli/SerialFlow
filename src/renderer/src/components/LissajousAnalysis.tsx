@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useIntegerPreference, usePreference } from '../user-preferences'
+import { useRef } from 'react'
 import { Numeric } from './XYNumberInput'
 import { formatDecimalValue as format } from '../plot-display'
 import { defaultTrigger } from '../lissajous/analysis'
@@ -26,8 +27,8 @@ const tools: [XYTool, string][] = [
 
 export function LissajousAnalysisTools(props: Props): React.JSX.Element {
   const { engine, tab } = props
-  const [trigger, setTrigger] = useState(defaultTrigger)
-  const [recordLimit, setRecordLimit] = useState(1000000)
+  const [trigger, setTrigger] = usePreference('xy.trigger', defaultTrigger)
+  const [recordLimit, setRecordLimit] = useIntegerPreference('xy.recordLimit', 1000000, 1, 1000000)
   const file = useRef<HTMLInputElement>(null)
   const state = engine.analysis
   const replaying = state.mode === 'replay'

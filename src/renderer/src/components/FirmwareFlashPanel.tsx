@@ -1,3 +1,4 @@
+import { usePreference } from '../user-preferences'
 import { memo, useEffect, useRef, useState } from 'react'
 import {
   espChips,
@@ -42,6 +43,22 @@ function loadSettings(): { request: FirmwareRequest; tools: Record<FirmwareFamil
       request: {
         ...defaults,
         family,
+        port: typeof saved.port === 'string' ? saved.port : '',
+        probe: typeof saved.probe === 'string' ? saved.probe : '',
+        files: Array.isArray(saved.files)
+          ? saved.files
+              .slice(0, 16)
+              .filter(
+                (file: FirmwareRequest['files'][number]) =>
+                  file &&
+                  typeof file.path === 'string' &&
+                  typeof file.name === 'string' &&
+                  typeof file.address === 'string' &&
+                  Number.isSafeInteger(file.size) &&
+                  file.size >= 0
+              )
+          : [],
+        eraseAll: family !== 'tft' && saved.transport !== 'ymodem' && saved.eraseAll === true,
         tftUseDetectedBaud: saved.tftUseDetectedBaud !== false,
         transport:
           family === 'stm32' && ['swd', 'ymodem'].includes(saved.transport)
@@ -92,8 +109,8 @@ export const FirmwareFlashPanel = memo(function FirmwareFlashPanel({
   const [listenState, setListenState] = useState<FirmwareListenState | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const [advanced, setAdvanced] = useState(false)
-  const [showLogs, setShowLogs] = useState(false)
+  const [advanced, setAdvanced] = usePreference('firmware.advanced', false)
+  const [showLogs, setShowLogs] = usePreference('firmware.showLogs', false)
   const [now, setNow] = useState(() => Date.now())
   const logRef = useRef<HTMLPreElement>(null)
   const toolSequence = useRef(0)
@@ -109,8 +126,8 @@ export const FirmwareFlashPanel = memo(function FirmwareFlashPanel({
   useEffect(() => {
     if (busy || listening) return
     setRequest((current) => {
-      if (current.transport === 'swd' || openedPorts.includes(current.port)) return current
-      return { ...current, port: openedPorts.length === 1 ? openedPorts[0] : '' }
+      if (current.transport === 'swd' || current.port || openedPorts.length !== 1) return current
+      return { ...current, port: openedPorts[0] }
     })
   }, [openedPorts, busy, listening])
   const perform = async (work: () => Promise<void>): Promise<void> => {
@@ -184,7 +201,7 @@ export const FirmwareFlashPanel = memo(function FirmwareFlashPanel({
       unsubscribeListen()
       unsubscribePorts()
     }
-  }, [])
+  }, [setShowLogs])
 
   useEffect(() => {
     const sequence = ++toolSequence.current
@@ -210,6 +227,10 @@ export const FirmwareFlashPanel = memo(function FirmwareFlashPanel({
     const settings = {
       family: request.family,
       transport: request.transport,
+      port: request.port,
+      probe: request.probe,
+      eraseAll: request.eraseAll,
+      files: request.files,
       baudRate: request.baudRate,
       tftUseDetectedBaud: request.tftUseDetectedBaud !== false,
       chip: request.chip,
@@ -296,7 +317,7 @@ export const FirmwareFlashPanel = memo(function FirmwareFlashPanel({
     })
   const targetReady = serial
     ? openedPorts.includes(request.port) || (listening && listenState?.port === request.port)
-    : Boolean(request.probe)
+    : probes.includes(request.probe)
   const filesReady =
     request.files.length > 0 &&
     request.files.every((file) =>
@@ -387,7 +408,7 @@ export const FirmwareFlashPanel = memo(function FirmwareFlashPanel({
                 <select
                   aria-label="烧录串口"
                   disabled={listening}
-                  value={request.port}
+                  value={targetReady || busy ? request.port : ''}
                   onChange={(e) => patch({ port: e.target.value })}
                 >
                   <option value="">选择已打开串口</option>
@@ -412,6 +433,9 @@ export const FirmwareFlashPanel = memo(function FirmwareFlashPanel({
                   onChange={(e) => patch({ probe: e.target.value })}
                 >
                   <option value="">选择探针</option>
+                  {request.probe && !probes.includes(request.probe) && (
+                    <option value={request.probe}>{request.probe} · 待检测</option>
+                  )}
                   {probes.map((probe) => (
                     <option key={probe}>{probe}</option>
                   ))}

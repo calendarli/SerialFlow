@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCollapsed } from '../user-preferences'
 import { normalizeSerialPortPath, serialPortLabel } from '@common/serial-port'
 import { isRemoteSerial } from '@common/remote-serial'
 import type { DataBits, Parity, Port, SerialConfig, StopBits } from '../types'
@@ -23,7 +23,7 @@ const baudRates = [
 ]
 
 export function SerialConfigPanel(props: Props): React.JSX.Element {
-  const [collapsedIds, setCollapsedIds] = useState<Set<number>>(new Set())
+  const [collapsedIds, setCollapsedIds] = useCollapsed<number>('ports.collapsed', 0)
   return (
     <div className="serial-config-content multi-serial-config">
       <div className="panel-title">

@@ -1,3 +1,4 @@
+import { usePreference } from '../user-preferences'
 import { useEffect, useState } from 'react'
 import '@xterm/xterm/css/xterm.css'
 import type { InteractionDisplay } from '../interaction-settings'
@@ -36,7 +37,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
   const [settings, setSettings] = useState(loadTerminalSettings)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const connected = props.openedPorts.includes(props.port)
-  const [compose, setCompose] = useState(true)
+  const [compose, setCompose] = usePreference('terminal.compose', true)
   const editing = compose && props.active && connected
   const {
     host,

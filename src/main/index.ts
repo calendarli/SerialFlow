@@ -8,6 +8,7 @@ import {
 } from '../common/remote-serial'
 import { normalizeSerialPortPath } from '../common/serial-port'
 import { registerPlotMeasurementWindow } from './plot-measurement-window'
+import { forgetWindowLayout, rememberWindowLayout } from './window-layout'
 import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { execFile } from 'child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
@@ -573,6 +574,7 @@ function registerSerialHandlers(): void {
       autoHideMenuBar: true,
       webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true }
     })
+    rememberWindowLayout(window, `data.${id}`)
     dataWindows.set(id, window)
     window.on('closed', () => dataWindows.delete(id))
     window.once('ready-to-show', () => window.show())
@@ -593,7 +595,12 @@ function registerSerialHandlers(): void {
   })
   ipcMain.handle('dataWindow:close', (event, id: unknown) => {
     if (event.sender !== mainWindow?.webContents) throw new Error('请从主窗口管理数据窗口')
-    if (typeof id === 'string') dataWindows.get(id)?.close()
+    if (typeof id !== 'string') return
+    const window = dataWindows.get(id)
+    if (window) {
+      window.once('closed', () => forgetWindowLayout(`data.${id}`))
+      window.close()
+    } else forgetWindowLayout(`data.${id}`)
   })
   ipcMain.handle('dataWindow:plot', (event, value: unknown) => {
     if (event.sender === mainWindow?.webContents) return
@@ -893,6 +900,13 @@ function createWindow(): void {
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true }
+  })
+  rememberWindowLayout(mainWindow, 'main')
+  mainWindow.webContents.on('did-create-window', (window, { url }) => {
+    rememberWindowLayout(
+      window,
+      new URL(url).pathname.endsWith('/help/index.html') ? 'help' : 'programming-manual'
+    )
   })
   mainWindow.on('ready-to-show', () => mainWindow?.show())
   mainWindow.on('closed', () => {

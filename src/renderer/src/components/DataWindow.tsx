@@ -1,3 +1,4 @@
+import { usePreference } from '../user-preferences'
 import { useEffect, useMemo, useState } from 'react'
 import { WindowPinButton } from './WindowPinButton'
 import { ProgramCodeEditor } from './ProgramCodeEditor'
@@ -23,7 +24,8 @@ import {
 export function DataWindow({ id }: { id: string }): React.JSX.Element {
   const [config, setConfig] = useState(() => readDataWindowConfig(id))
   const [draft, setDraft] = useState(config)
-  const [editing, setEditing] = useState(true)
+  const [editing, setEditing] = usePreference(`dataWindow.${id}.editing`, true)
+  const [showFrame, setShowFrame] = usePreference(`dataWindow.${id}.showFrame`, false)
   const [ports, setPorts] = useState<string[]>([])
   const [error, setError] = useState('')
   const [processed, setProcessed] = useState<{
@@ -147,7 +149,7 @@ export function DataWindow({ id }: { id: string }): React.JSX.Element {
       offData()
       offStatus()
     }
-  }, [config, compiled])
+  }, [config, compiled, id])
 
   const draftPattern = useMemo(() => {
     try {
@@ -402,7 +404,7 @@ export function DataWindow({ id }: { id: string }): React.JSX.Element {
             <small>
               已匹配 {result.count} 帧 · 更新于 {result.time}
             </small>
-            <details>
+            <details open={showFrame} onToggle={(event) => setShowFrame(event.currentTarget.open)}>
               <summary>完整匹配帧</summary>
               <code>{result.match.frame}</code>
             </details>

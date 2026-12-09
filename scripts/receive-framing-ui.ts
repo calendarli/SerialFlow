@@ -98,7 +98,7 @@ export async function checkReceiveFraming(window: BrowserWindow): Promise<void> 
   )
   window.webContents.reload()
   await until('Boolean(document.querySelector(".receive-framing"))')
-  await run(`document.querySelector('[aria-controls="receive-framing-settings"]').click()`)
+  assert.equal(await run('document.querySelector(".receive-framing").hidden'), false)
   assert.equal(await run(`document.querySelector('${mode}').value`), 'idle')
   assert.equal(await run(`document.querySelector('${input}').value`), '33')
   await setValue(mode, 'fixed')

@@ -1,3 +1,4 @@
+import { useChoice, usePreference } from '../user-preferences'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Activity, Circle, Pause, Play, RotateCcw, Settings2, Trash2 } from 'lucide-react'
 import {
@@ -68,7 +69,8 @@ function WaveEditor({
       return {}
     }
   })
-  const [locked, setLocked] = useState(false)
+  const [locked, setLocked] = usePreference(`xy.${prefix}.locked`, false)
+  const [rangesExpanded, setRangesExpanded] = usePreference(`xy.${prefix}.rangesExpanded`, false)
   const change = (key: keyof Wave, next: number): void => {
     if (!Number.isFinite(next)) return
     const update = { ...value, [key]: next }
@@ -170,7 +172,11 @@ function WaveEditor({
           </div>
         </section>
       ))}
-      <details className="xy-range-settings">
+      <details
+        className="xy-range-settings"
+        open={rangesExpanded}
+        onToggle={(event) => setRangesExpanded(event.currentTarget.open)}
+      >
         <summary>滑条范围与步长</summary>
         <div className="xy-range-heading">
           <span>参数</span>
@@ -227,17 +233,28 @@ export function LissajousPanel({
 }): React.JSX.Element {
   const [settings, setSettings] = useState(loadSettings)
   const [draft, setDraft] = useState<Wave>(() => settings.reference)
-  const [view, setView] = useState<XYView>(defaultView)
+  const [view, setView] = usePreference<XYView>('xy.view', defaultView)
   const [running, setRunning] = useState(false)
   const [frozen, setFrozen] = useState(false)
-  const [showSettings, setShowSettings] = useState(true)
-  const [settingsTab, setSettingsTab] = useState<'signal' | 'reference' | 'display' | 'tools'>(
-    'signal'
-  )
-  const [tool, setTool] = useState<XYTool>('cursors')
-  const [detail, setDetail] = useState<'overview' | XYTool>('overview')
+  const [showSettings, setShowSettings] = usePreference('xy.settingsExpanded', true)
+  const [gainExpanded, setGainExpanded] = usePreference('xy.gainExpanded', false)
+  const [captureExpanded, setCaptureExpanded] = usePreference('xy.captureExpanded', false)
+  const [settingsTab, setSettingsTab] = useChoice('xy.tab', 'signal', [
+    'signal',
+    'reference',
+    'display',
+    'tools'
+  ])
+  const [tool, setTool] = useChoice('xy.tool', 'cursors', ['cursors', 'fit', 'capture', 'record'])
+  const [detail, setDetail] = useChoice('xy.detail', 'overview', [
+    'overview',
+    'cursors',
+    'fit',
+    'capture',
+    'record'
+  ])
   const [measuring, setMeasuring] = useState(false)
-  const [activeCursor, setActiveCursor] = useState<'a' | 'b'>('a')
+  const [activeCursor, setActiveCursor] = useChoice('xy.activeCursor', 'a', ['a', 'b'])
   const cursorDrag = useRef<'a' | 'b' | null>(null)
   const layout = useXYLayout()
   const [storageError, setStorageError] = useState('')
@@ -263,7 +280,7 @@ export function LissajousPanel({
       setTool('record')
       setDetail('record')
     }
-  }, [replaying])
+  }, [replaying, setSettingsTab, setTool, setDetail])
   const change = (patch: Partial<XYSettings>): void => {
     setFrozen(false)
     setSettings((current) => normalizeSettings({ ...current, ...patch }))
@@ -271,15 +288,12 @@ export function LissajousPanel({
   const changeView = (patch: Partial<XYView>): void =>
     setView((current) => ({ ...current, ...patch }))
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(settings))
-        setStorageError('')
-      } catch {
-        setStorageError('配置未能保存到本机，当前会话仍可使用')
-      }
-    }, 250)
-    return () => window.clearTimeout(timer)
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(settings))
+      setStorageError('')
+    } catch {
+      setStorageError('配置未能保存到本机，当前会话仍可使用')
+    }
   }, [settings])
   const stats = engine.overview
   const referencePending = JSON.stringify(draft) !== JSON.stringify(settings.reference)
@@ -878,7 +892,10 @@ export function LissajousPanel({
                       />
                     </>
                   )}
-                  <details>
+                  <details
+                    open={gainExpanded}
+                    onToggle={(event) => setGainExpanded(event.currentTarget.open)}
+                  >
                     <summary>通道增益与偏置</summary>
                     <div className="xy-two-columns">
                       {(['gx', 'gy', 'bx', 'by'] as const).map((key) => (
@@ -934,7 +951,11 @@ export function LissajousPanel({
                   </button>
                 </>
               )}
-              <details className="xy-capture-settings">
+              <details
+                className="xy-capture-settings"
+                open={captureExpanded}
+                onToggle={(event) => setCaptureExpanded(event.currentTarget.open)}
+              >
                 <summary>采样与缓存</summary>
                 <div className="xy-capture-content">
                   {settings.source === 'simulation' && (

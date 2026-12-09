@@ -1,3 +1,4 @@
+import { useCollapsed } from '../user-preferences'
 import { useListReorder } from './useListReorder'
 import { ProgramCodeEditor } from './ProgramCodeEditor'
 import { memo, useEffect, useRef, useState } from 'react'
@@ -189,7 +190,7 @@ export const CommandsPanel = memo(function CommandsPanel(props: Props): React.JS
   const [error, setError] = useState('')
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
-  const [collapsed, setCollapsed] = useState<Set<number>>(new Set())
+  const [collapsed, setCollapsed] = useCollapsed<number>('commands.collapsed', 0)
   const [draggedNode, setDraggedNode] = useState<DraggedNode | null>(null)
   const [dropTargetId, setDropTargetId] = useState<number | null | undefined>(undefined)
   const [activeAutoSendIds, setActiveAutoSendIds] = useState<Set<number>>(new Set())

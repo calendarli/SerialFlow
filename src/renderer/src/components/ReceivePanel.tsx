@@ -1,3 +1,4 @@
+import { useChoice, usePreference } from '../user-preferences'
 import { ReceiveFraming } from './ReceiveFraming'
 import type { GlobalSerialFraming } from '../receive-framing-settings'
 import { ClearActionIcon } from './ClearActionIcon'
@@ -96,14 +97,18 @@ export function ReceivePanel(props: Props): React.JSX.Element {
   )
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
   const [menu, setMenu] = useState<ContextMenu | null>(null)
-  const [framingExpanded, setFramingExpanded] = useState(false)
+  const [framingExpanded, setFramingExpanded] = usePreference('receive.framingExpanded', false)
   const [autoPauseExpanded, setAutoPauseExpanded] = useState(
     () => localStorage.getItem('serialflow.autoPauseExpanded') !== 'false'
   )
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [regex, setRegex] = useState(false)
-  const [direction, setDirection] = useState<SearchDirection>(null)
+  const [regex, setRegex] = usePreference('receive.searchRegex', false)
+  const [direction, setDirection] = useChoice<SearchDirection>('receive.searchDirection', null, [
+    null,
+    'up',
+    'down'
+  ])
   const [matchedEntryId, setMatchedEntryId] = useState<number | null>(null)
   const [searchMessage, setSearchMessage] = useState('')
   const followTailRef = useRef(true)

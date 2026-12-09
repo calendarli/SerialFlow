@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
+import { rememberWindowLayout } from './window-layout'
 import { is } from '@electron-toolkit/utils'
 import { join } from 'node:path'
 import {
@@ -41,6 +42,7 @@ export function registerPlotMeasurementWindow(getMain: () => BrowserWindow | nul
       autoHideMenuBar: true,
       webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true }
     })
+    rememberWindowLayout(current, 'measurement')
     window = current
     main.once('closed', close)
     current.on('closed', () => {

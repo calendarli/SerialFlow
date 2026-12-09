@@ -1,3 +1,4 @@
+import { useCollapsed, usePreference } from '../user-preferences'
 import { useEffect, useState } from 'react'
 import {
   encodeModbusCommand,
@@ -56,7 +57,12 @@ export function ModbusPresets({
     }
   })
   const [presets, setPresets] = useState<ModbusPreset[]>(initial.presets)
-  const [selected, setSelected] = useState(initial.presets[0]?.id || '')
+  const [selected, setSelected] = usePreference(
+    `modbus.${mode}.selected`,
+    initial.presets[0]?.id || '',
+    (value, fallback) =>
+      initial.presets.some((preset) => preset.id === value) ? String(value) : fallback
+  )
   const [error, setError] = useState(initial.error)
   const [editor, setEditor] = useState<{ group: string; command: ModbusCommand } | null>(null)
   const [drag, setDrag] = useState<{ group: string; command?: string } | null>(null)
@@ -77,7 +83,7 @@ export function ModbusPresets({
     dropTarget?.group === group && dropTarget.command === command
       ? ` is-drop-${dropTarget.edge}`
       : ''
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
+  const [collapsedGroups, setCollapsedGroups] = useCollapsed<string>(`modbus.${mode}.collapsed`, '')
   const [menu, setMenu] = useState<{
     x: number
     y: number
@@ -99,7 +105,7 @@ export function ModbusPresets({
       setError('快捷指令存储无法读取，请先修复已有数据')
     }
     onCommandDraftConsumed?.(null)
-  }, [shortcuts, commandDraft, initial.presets, onCommandDraftConsumed])
+  }, [shortcuts, commandDraft, initial.presets, onCommandDraftConsumed, setSelected])
   useEffect(() => {
     if (!menu) return
     const close = (): void => setMenu(null)

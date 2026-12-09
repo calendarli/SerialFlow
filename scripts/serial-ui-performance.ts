@@ -187,6 +187,10 @@ app.whenReady().then(async () => {
       `Array.from(document.querySelectorAll('button')).find(b => b.textContent === '保存并应用').click()`
     )
     dataWindow.webContents.reload()
+    await until(() =>
+      dataRun("document.querySelector('.data-window-heading button')?.textContent === '配置'")
+    )
+    await dataRun("document.querySelector('.data-window-heading button').click()")
     await until(() => dataRun('Boolean(document.querySelector("[aria-label=数据换算程序]"))'))
     sendAD(5000)
     await until(() => dataRun('document.body.textContent.includes("500.00 gf")'))
@@ -204,7 +208,15 @@ app.whenReady().then(async () => {
     await until(() => dataRun('document.body.textContent.includes("等待匹配数据")'))
     console.log('Data window: AD to gf, saved configuration, script timeout and disconnect passed')
     await checkDataWindowPlot(window, dataWindow)
+    // 同一配置重新开窗时，置顶状态和窗口尺寸应独立恢复。
+    dataWindow.setSize(540, 410)
+    await dataRun('window.api.setAlwaysOnTop(false)')
     dataWindow.destroy()
+    await run("window.api.openDataWindow('program-qa')")
+    const reopened = BrowserWindow.getAllWindows().find((item) => item !== window)!
+    assert.equal(reopened.isAlwaysOnTop(), false)
+    assert.deepEqual(reopened.getSize(), [540, 410])
+    reopened.destroy()
     await checkReceiveFraming(window)
     await checkSerialCommandDrag(window)
     await checkModbusPresets(window)

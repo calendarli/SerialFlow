@@ -1,3 +1,4 @@
+import { useChoice, usePreference } from '../user-preferences'
 import { defaultClock, normalizeClock, type SampleClock } from '../plot/clock'
 import { packSamples } from '../plot/packet'
 import { StatisticsCache } from '../plot/statistics'
@@ -285,10 +286,10 @@ export function PlotPanel({
     window: Record<string, PlotStatistics>
     measurement: Record<string, PlotStatistics> | null
   } | null>(null)
-  const [lineMode, setLineMode] = useState<'linear' | 'step'>('linear')
-  const [yAutoMode, setYAutoMode] = useState<'full' | 'robust'>('full')
+  const [lineMode, setLineMode] = useChoice('plot.lineMode', 'linear', ['linear', 'step'])
+  const [yAutoMode, setYAutoMode] = useChoice('plot.yAutoMode', 'full', ['full', 'robust'])
   const [cursorSelection, setCursorSelection] = useState<AnchoredPlotCursors | null>(null)
-  const [cursorMode, setCursorMode] = useState<'follow' | 'fixed'>('follow')
+  const [cursorMode, setCursorMode] = useChoice('plot.cursorMode', 'follow', ['follow', 'fixed'])
   const [fixedCursorIds, setFixedCursorIds] = useState<PlotCursors | null>(null)
   const cursorDrag = useRef<'a' | 'b' | null>(null)
   const rangeDrag = useRef<{ anchor: number; cursors: PlotCursors } | null>(null)
@@ -297,7 +298,21 @@ export function PlotPanel({
   const [xWindowPoints, setXWindowPoints] = useState(() => loadXWindow(pointLimit))
   const [viewEndId, setViewEndId] = useState<number | null>(null)
   const [viewEndTime, setViewEndTime] = useState<number | null>(null)
-  const [manualYRange, setManualYRange] = useState<YRange | null>(null)
+  const [manualYRange, setManualYRange] = usePreference<YRange | null>(
+    'plot.yRange',
+    null,
+    (value) => {
+      if (!value || typeof value !== 'object' || !('min' in value) || !('max' in value)) return null
+      const { min, max } = value
+      return typeof min === 'number' &&
+        Number.isFinite(min) &&
+        typeof max === 'number' &&
+        Number.isFinite(max) &&
+        min < max
+        ? { min, max }
+        : null
+    }
+  )
   const [hoverState, setHover] = useState<HoverState | null>(null)
   const [hoveredAxis, setHoveredAxis] = useState<'x' | 'y' | null>(null)
   const [axisCursor, setAxisCursor] = useState<AxisCursor | null>(null)

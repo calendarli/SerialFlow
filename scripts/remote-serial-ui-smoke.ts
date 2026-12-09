@@ -229,9 +229,43 @@ app.whenReady().then(async () => {
     const project = JSON.parse(fs.readFileSync(projectFile, 'utf8'))
     assert.equal(project.serialConfigs[0].transport, 'tcp')
     assert.equal(project.serialConfigs[0].path, endpoint)
+    // 从真实控件修改选项后立即刷新，覆盖已挂载与按需挂载的面板。
+    await run(`document.querySelector('.serial-collapse-button').click();
+      const ending = document.querySelector('.line-ending-select');
+      ending.value = '\\n\\r'; ending.dispatchEvent(new Event('change', { bubbles:true }));
+      document.querySelector('.send-options-trigger').click()`)
+    await run("document.querySelector('.continuous-send:not(.active)')?.click()")
+    await run(
+      "Array.from(document.querySelectorAll('.send-mode-tabs button')).find(el => el.textContent === '发送文件').click()"
+    )
+    await run(`const chunk = document.querySelector('.file-send-bar select');
+      chunk.value = '4096'; chunk.dispatchEvent(new Event('change', { bubbles:true }));
+      document.querySelector('#workspace-tab-terminal').click()`)
+    const bytesBeforeReload = received.length
     const reloaded = once(window.webContents, 'did-finish-load')
     window.reload()
     await reloaded
+    await until(() =>
+      run(
+        "document.querySelector('#workspace-tab-terminal')?.getAttribute('aria-selected') === 'true'"
+      )
+    )
+    assert.equal(await run("document.querySelector('[aria-label=终端输入方式]').value"), 'direct')
+    assert.equal(
+      await run("document.querySelector('.serial-profile').classList.contains('collapsed')"),
+      true
+    )
+    assert.deepEqual(await run('window.api.getOpenedPortPaths()'), [])
+    await run(
+      "document.querySelector('.serial-collapse-button').click(); document.querySelector('#workspace-tab-interaction').click()"
+    )
+    assert.equal(await run("document.querySelector('.file-send-bar select').value"), '4096')
+    await run(
+      "Array.from(document.querySelectorAll('.send-mode-tabs button')).find(el => el.textContent === '发送消息').click()"
+    )
+    assert.equal(await run("document.querySelector('.line-ending-select').value"), '\n\r')
+    assert.equal(await run("document.querySelector('.send-button').textContent"), '连续发送')
+    assert.equal(received.length, bytesBeforeReload)
     await until(() =>
       run(`document.querySelector('.serial-remote-address')?.value === ${JSON.stringify(endpoint)}`)
     )

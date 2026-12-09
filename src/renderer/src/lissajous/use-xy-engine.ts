@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useChoice } from '../user-preferences'
 import type { Overview, Wave, XYSettings } from './model'
 import { drawXY, type XYView } from './render'
 import type { XYRequest, XYResponse, XYAnalysisCommand } from './protocol'
@@ -72,6 +73,17 @@ export function useXYEngine(
   const simulationTimer = useRef<number | null>(null)
   const previewTimer = useRef<number | null>(null)
   const invalidate = useRef(true)
+  const [speed, setSpeed] = useChoice<number>('xy.replaySpeed', 1, [0.25, 0.5, 1, 2, 4, 8, 16])
+  const currentSpeed = analysis.playback?.speed
+  useEffect(() => {
+    if (currentSpeed === undefined || currentSpeed === speed) return
+    workerRef.current?.postMessage({
+      type: 'playback',
+      action: 'speed',
+      value: speed
+    } satisfies XYRequest)
+    invalidate.current = true
+  }, [currentSpeed, speed])
   useEffect(() => {
     const host = canvasRef.current
     if (!host) return
@@ -425,6 +437,10 @@ export function useXYEngine(
     notice,
     captureImage,
     command: (command) => {
+      if (command.type === 'playback' && command.action === 'speed') {
+        setSpeed(command.value ?? 1)
+        return
+      }
       if (command.type === 'playback' && command.action === 'seek') {
         seekPending.current = command
         if (!seekBusy.current) {

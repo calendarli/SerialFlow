@@ -1,3 +1,4 @@
+import { useChoice, usePortPreference, usePreference } from './user-preferences'
 import { normalizeSerialPortPath } from '@common/serial-port'
 import { isRemoteSerial, parseTcpEndpoint } from '@common/remote-serial'
 import {
@@ -447,7 +448,13 @@ function App(): React.JSX.Element {
   const [serialConfigs, setSerialConfigs] = useState<SerialConfig[]>(loadSerialConfigs)
   const [openedPorts, setOpenedPorts] = useState<Set<string>>(new Set())
   const serialSessionVersions = useRef(new Map<string, number>())
-  const [sendPort, setSendPort] = useState('')
+  const [preferredPort, setSendPort] = usePortPreference('send.port')
+  const sendPort =
+    preferredPort === null
+      ? openedPorts.values().next().value || ''
+      : openedPorts.has(preferredPort)
+        ? preferredPort
+        : ''
   const connected = openedPorts.size > 0
   const targetPortOptions = useMemo(() => {
     const seen = new Set<string>()
@@ -521,13 +528,19 @@ function App(): React.JSX.Element {
     bytes: number
   }>({ entries: [], bytes: 0 })
   const [sendText, setSendText] = useState('')
-  const [sendHex, setSendHex] = useState(false)
-  const [sendLineEnding, setSendLineEnding] = useState<'' | '\n' | '\r' | '\n\r' | '\r\n'>('')
+  const [sendHex, setSendHex] = usePreference('send.hex', false)
+  const [sendLineEnding, setSendLineEnding] = useChoice('send.lineEnding', '', [
+    '',
+    '\n',
+    '\r',
+    '\n\r',
+    '\r\n'
+  ])
   const [sendCrcEnabled, setSendCrcEnabled] = useState(() =>
     loadBooleanSetting(sendCrcEnabledKey, false)
   )
   const [sendCrcMode, setSendCrcMode] = useState<CrcMode>(loadCrcMode)
-  const [autoSend, setAutoSend] = useState(false)
+  const [autoSend, setAutoSend] = usePreference('send.repeat', false)
   const [autoSendRunning, setAutoSendRunning] = useState(false)
   const [interval, setIntervalValue] = useState(() => loadPositiveSetting(sendIntervalKey, 1000))
   const [autoSendCount, setAutoSendCount] = useState(() => loadNonnegativeSetting(sendCountKey, 0))
@@ -558,13 +571,22 @@ function App(): React.JSX.Element {
     setModbusCollapsed(collapsed)
     localStorage.setItem('serialflow.modbus.sidebarCollapsed', String(collapsed))
   }
-  const [sideTab, setSideTab] = useState<
-    'serial' | 'pairs' | 'commands' | 'rules' | 'modbus' | 'about'
-  >('serial')
+  const [sideTab, setSideTab] = useChoice('workspace.sidebar', 'serial', [
+    'serial',
+    'pairs',
+    'commands',
+    'rules',
+    'modbus',
+    'about'
+  ])
   const serialPairs = useSerialPairs(sideTab === 'pairs')
-  const [workspaceTab, setWorkspaceTab] = useState<'interaction' | 'terminal' | 'xy'>('interaction')
-  const [terminalVisited, setTerminalVisited] = useState(false)
-  const [xyVisited, setXYVisited] = useState(false)
+  const [workspaceTab, setWorkspaceTab] = useChoice('workspace.tab', 'interaction', [
+    'interaction',
+    'terminal',
+    'xy'
+  ])
+  const [terminalVisited, setTerminalVisited] = useState(workspaceTab === 'terminal')
+  const [xyVisited, setXYVisited] = useState(workspaceTab === 'xy')
   const [rxCommunicationCount, setRxCommunicationCount] = useState(0)
   const [txCommunicationCount, setTxCommunicationCount] = useState(0)
   const [rxFrequency, setRxFrequency] = useState(0)
@@ -902,6 +924,30 @@ function App(): React.JSX.Element {
   )
 
   useEffect(() => {
+    let active = true
+    const versions = new Map(serialSessionVersions.current)
+    // 刷新界面时接回主进程已有连接，期间的新开关事件优先于查询快照。
+    void window.api
+      .getOpenedPortPaths()
+      .then((paths) => {
+        if (!active) return
+        setOpenedPorts((current) => {
+          const next = new Set(current)
+          for (const path of paths) {
+            if (versions.get(path) === serialSessionVersions.current.get(path)) next.add(path)
+          }
+          return next
+        })
+      })
+      .catch((error) => {
+        if (active) showError(error, '读取已打开串口失败')
+      })
+    return () => {
+      active = false
+    }
+  }, [showError])
+
+  useEffect(() => {
     const unsubscribe = window.api.onPortsChanged(applyPorts)
     const timer = window.setTimeout(() => void refreshPorts(), 0)
     return () => {
@@ -1145,12 +1191,7 @@ function App(): React.JSX.Element {
         else next.delete(status.path)
         return next
       })
-      if (status.open) setSendPort((current) => current || status.path)
-      else if (sendPort === status.path) {
-        setSendPort('')
-        setAutoSend(false)
-        setAutoSendRunning(false)
-      }
+      if (!status.open && sendPort === status.path) setAutoSendRunning(false)
       if (!status.open && repeatRequest.current?.targetPort === status.path) {
         repeatRequest.current = undefined
         setAutoSendRunning(false)
@@ -1258,7 +1299,7 @@ function App(): React.JSX.Element {
     setAutoSend(enabled)
     if (!enabled) setAutoSendRunning(false)
     setMessage(enabled ? '已启用自动发送，请点击“启动发送”开始' : '已关闭自动发送')
-  }, [])
+  }, [setAutoSend])
 
   useEffect(() => {
     localStorage.setItem('serialflow.autoReplyRules', JSON.stringify(rules))

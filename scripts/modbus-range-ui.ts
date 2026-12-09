@@ -78,6 +78,12 @@ export async function checkModbusRange(window: BrowserWindow): Promise<void> {
   })
   window.webContents.send('serial:status', { path: 'COM991', open: true })
   await until("document.querySelector('.modbus-title').textContent.includes('COM991')")
+  // 本组报文使用从站 1 和 CDAB，显式设置以隔离前一组已恢复的通信参数。
+  await menu('通信', '通信设置…')
+  await input('.modbus-settings-grid input[min="1"]', '1')
+  await run(`const order = document.querySelector('.modbus-settings-grid option[value="cdab"]').parentElement;
+    order.value = 'cdab'; order.dispatchEvent(new Event('change', {bubbles:true}))`)
+  await run("document.querySelector('.modbus-dialog button[type=submit]').click()")
   await apply('0x103', '3')
   assert.equal(await run("document.querySelectorAll('.modbus-value').length"), 3)
   assert.equal(

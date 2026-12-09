@@ -480,6 +480,13 @@ export async function checkModbusPresets(window: BrowserWindow): Promise<void> {
   )
   await openManager()
   await until("document.querySelectorAll('[aria-label=设备配置列表] tbody tr').length === 2")
+  assert.equal(
+    await run(
+      "document.querySelector('[aria-label=设备配置列表] tbody tr:last-child').classList.contains('selected')"
+    ),
+    true
+  )
+  await run("document.querySelector('[aria-label=设备配置列表] tbody tr:first-child').click()")
   window.webContents.send('serial:status', { path: 'COM991', open: true })
   await until(
     "!Array.from(document.querySelectorAll('.modbus-presets-config button')).find(b => b.textContent.startsWith('应用并写入')).disabled"
@@ -571,6 +578,10 @@ export async function checkModbusPresets(window: BrowserWindow): Promise<void> {
     12: { alias: '外部导入持久化', format: 'uint32', words: 2 }
   })
   assert.equal(workspace.values, undefined, 'Live values must not be persisted')
+  assert.match(
+    String(await run("document.querySelector('.modbus-title').textContent")),
+    /ID 7.*ABCD.*250ms/
+  )
   await new Promise((resolve) => setTimeout(resolve, 150))
   console.log(
     'Modbus: homepage capture, exact register restoration, list selection, persistence and quick controls passed'

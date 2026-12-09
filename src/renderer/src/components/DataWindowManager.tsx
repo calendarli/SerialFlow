@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import { preferenceKey } from '../user-preferences'
 import { useEffect, useState } from 'react'
 import { PanelsTopLeft, X } from 'lucide-react'
 import {
@@ -47,6 +48,8 @@ export function DataWindowManager(): React.JSX.Element {
       const next = ids.filter((entry) => entry !== id)
       localStorage.setItem(dataWindowListKey, JSON.stringify(next))
       localStorage.removeItem(dataWindowKey(id))
+      localStorage.removeItem(preferenceKey(`dataWindow.${id}.editing`))
+      localStorage.removeItem(preferenceKey(`dataWindow.${id}.showFrame`))
       setIds(next)
       setError('')
     } catch {

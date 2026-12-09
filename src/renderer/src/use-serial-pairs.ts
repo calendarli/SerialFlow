@@ -1,3 +1,4 @@
+import { usePreference } from './user-preferences'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 type Status = {
@@ -26,9 +27,18 @@ export type SerialPairsModel = {
 }
 
 export function useSerialPairs(active: boolean): SerialPairsModel {
-  const [first, setFirst] = useState('COM10')
-  const [second, setSecond] = useState('COM11')
+  const [preferredFirst, setFirst] = usePreference('pairs.first', 'COM10')
+  const [preferredSecond, setSecond] = usePreference('pairs.second', 'COM11')
   const [status, setStatus] = useState<Status | null>(null)
+  const available = status?.availablePorts
+  const first =
+    !available || available.includes(preferredFirst)
+      ? preferredFirst
+      : available.find((path) => path !== preferredSecond) || available[0] || ''
+  const second =
+    !available || (available.includes(preferredSecond) && preferredSecond !== first)
+      ? preferredSecond
+      : available.find((path) => path !== first) || ''
   const [busy, setBusy] = useState(false)
   const operationRunning = useRef(false)
   const [message, setMessage] = useState('正在检测 SerialFlow 虚拟串口驱动…')
@@ -36,8 +46,6 @@ export function useSerialPairs(active: boolean): SerialPairsModel {
   const loadStatus = useCallback(async (): Promise<void> => {
     const next = await window.api.getVirtualPortStatus()
     setStatus(next)
-    setFirst(next.availablePorts[0] || '')
-    setSecond(next.availablePorts[1] || '')
     setMessage(
       next.installed ? next.message || 'SerialFlow 驱动包已就绪' : '未检测到 SerialFlow 驱动包'
     )

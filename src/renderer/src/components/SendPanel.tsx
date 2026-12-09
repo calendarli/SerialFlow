@@ -1,3 +1,4 @@
+import { useChoice, useIntegerPreference } from '../user-preferences'
 import { ClearActionIcon } from './ClearActionIcon'
 import { FirmwareFlashPanel } from './FirmwareFlashPanel'
 import { useEffect, useRef, useState } from 'react'
@@ -45,10 +46,14 @@ function formatBytes(bytes: number): string {
 
 export function SendPanel(props: Props): React.JSX.Element {
   const [resizing, setResizing] = useState(false)
-  const [mode, setMode] = useState<'message' | 'file' | 'firmware'>('message')
+  const [mode, setMode] = useChoice('send.tab', 'message', ['message', 'file', 'firmware'])
   const [file, setFile] = useState<{ path: string; name: string; size: number } | null>(null)
-  const [chunkSize, setChunkSize] = useState(1024)
-  const [chunkDelay, setChunkDelay] = useState(0)
+  const [chunkSize, setChunkSize] = useChoice<number>(
+    'file.chunkSize',
+    1024,
+    [256, 512, 1024, 4096]
+  )
+  const [chunkDelay, setChunkDelay] = useIntegerPreference('file.chunkDelay', 0, 0, 60000)
   const [fileStatus, setFileStatus] = useState('请选择要发送的文件')
   const [progress, setProgress] = useState<Progress | null>(null)
   const [optionsOpen, setOptionsOpen] = useState(false)

@@ -19,6 +19,19 @@ export async function checkDataWindowPlot(main: BrowserWindow, data: BrowserWind
       "Array.from(document.querySelectorAll('button')).find(b => b.textContent === '保存并应用').click()"
     )
   const edit = () => run("document.querySelector('.data-window-heading button').click()")
+  /** 保存后收起配置，刷新后显式展开，再检查已保存的数值格式。 */
+  const reloadEditor = async (): Promise<void> => {
+    const loaded = new Promise<void>((resolve) =>
+      data.webContents.once('did-finish-load', () => resolve())
+    )
+    data.webContents.reload()
+    await loaded
+    await until(() =>
+      run("document.querySelector('.data-window-heading button')?.textContent === '配置'")
+    )
+    await edit()
+    await until(() => run(`Boolean(document.querySelector('${select}'))`))
+  }
   await mainRun(
     'window.__plotSamples = []; window.__offPlot = window.api.onDataWindowPlot(item => window.__plotSamples.push(item)); undefined'
   )
@@ -27,8 +40,7 @@ export async function checkDataWindowPlot(main: BrowserWindow, data: BrowserWind
       name: '进制测试', port: 'COM991', template: 'AA {值:2} BB',
       fieldFormats: {值:{signed:true,decimals:2}}, plotEnabled: true
     }))`)
-    data.webContents.reload()
-    await until(() => run(`Boolean(document.querySelector('${select}'))`))
+    await reloadEditor()
     assert.equal(await run(`document.querySelector('${select}').value`), 'dec')
     const send = async (value: number): Promise<void> => {
       await mainRun('window.__plotSamples = []')
@@ -45,8 +57,7 @@ export async function checkDataWindowPlot(main: BrowserWindow, data: BrowserWind
     )
     await save()
     await send(-123)
-    data.webContents.reload()
-    await until(() => run(`Boolean(document.querySelector('${select}'))`))
+    await reloadEditor()
     assert.equal(await run(`document.querySelector('${select}').value`), 'hex')
     await send(-123)
     await run(`document.querySelector('${select}').scrollIntoView({block:'center'})`)
@@ -75,8 +86,7 @@ export async function checkDataWindowPlot(main: BrowserWindow, data: BrowserWind
       const config = JSON.parse(localStorage.getItem(key));
       localStorage.setItem(key, JSON.stringify({...config, plotEnabled:true, plotFormat:'hex', programming:true, program:'function process(data) { return [{name:"值",value:data.值 * 2}] }'}));
     })()`)
-    data.webContents.reload()
-    await until(() => run(`Boolean(document.querySelector('${select}'))`))
+    await reloadEditor()
     assert.equal(await run(`document.querySelector('${select}').disabled`), true)
     await send(-2.46)
     console.log(
