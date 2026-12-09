@@ -115,6 +115,14 @@ export function SerialTerminalSettings({
         </fieldset>
         <fieldset>
           <legend>整条命令发送</legend>
+          <label>
+            <input
+              type="checkbox"
+              checked={settings.trafficLabels}
+              onChange={(event) => changeSettings({ trafficLabels: event.target.checked })}
+            />
+            显示收发标记（T: / R:）
+          </label>
           <SerialTerminalCommandSettings {...command} />
         </fieldset>
         <fieldset>

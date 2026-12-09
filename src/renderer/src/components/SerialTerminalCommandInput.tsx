@@ -22,6 +22,8 @@ export type TerminalCommandOptions = {
 export function SerialTerminalCommandInput(
   props: TerminalCommandOptions & {
     inputRef: RefObject<HTMLTextAreaElement | null>
+    prompt: string
+    onBlankLine: () => void
     onClearScreen: () => void
   }
 ): React.JSX.Element {
@@ -60,6 +62,10 @@ export function SerialTerminalCommandInput(
     if (key === 'Enter' && !shiftKey) {
       event.preventDefault()
       if (event.repeat || pending.current) return
+      if (!props.text && !props.lineEnding && !props.crcEnabled) {
+        props.onBlankLine()
+        return
+      }
       pending.current = true
       try {
         if ((await props.onSend()) && input.isConnected && input.value === props.text) edit('')
@@ -91,13 +97,14 @@ export function SerialTerminalCommandInput(
 
   return (
     <div className="terminal-command-prompt">
-      <span aria-hidden="true">&gt;</span>
+      <span aria-hidden="true">{props.prompt}</span>
       <CommandTextarea
         candidates={history ? [] : props.candidates}
         inputRef={props.inputRef}
         className="terminal-inline-command"
         aria-label="终端命令"
         rows={1}
+        placeholder=" "
         spellCheck={false}
         value={props.text}
         onTextChange={edit}

@@ -8,7 +8,8 @@ test('终端默认采用深色、设备回车及 DEL 退格', () => {
     enter: '\r',
     backspace: '\x7f',
     copyOnSelect: true,
-    rightClickPaste: true
+    rightClickPaste: true,
+    trafficLabels: false
   })
 })
 
@@ -19,7 +20,8 @@ test('保留用户终端设置，并兼容旧版或损坏的配置', () => {
     enter: '\r\n',
     backspace: '\x08',
     copyOnSelect: false,
-    rightClickPaste: false
+    rightClickPaste: false,
+    trafficLabels: true
   } as const
   expect(normalizeTerminalSettings(settings)).toEqual(settings)
   expect(

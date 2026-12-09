@@ -168,10 +168,10 @@ export async function checkSerialTerminal(
     '默认进入整条命令编辑'
   )
   await run('document.querySelector("[aria-label=终端命令]").select()')
-  typeText('draft')
+  typeText('lis')
   key('Escape')
   await until(
-    () => run('document.querySelector("[aria-label=终端命令]")?.value === "draft"'),
+    () => run('document.querySelector("[aria-label=终端命令]")?.value === "lis"'),
     '无设备回显时也能看到输入，Esc 保留草稿'
   )
   await until(
@@ -183,20 +183,23 @@ export async function checkSerialTerminal(
     Buffer.concat([logBytes, logBytes, logBytes].map((bytes) => Buffer.from(bytes)))
   )
   const draftStart = received().length
-  typeText('x')
+  key('l', ['control'])
+  typeText('t')
   await until(
-    () => run('document.querySelector("[aria-label=终端命令]")?.value === "draftx"'),
+    () => run('document.querySelector("[aria-label=终端命令]")?.value === "list"'),
     '继续编辑完整指令'
   )
   assert.equal(received().length, draftStart, '逐字输入期间 TX 不增加')
   key('Return')
-  const draftBytes = Buffer.from(appendCrc(Buffer.from('draftx\r\n'), 'modbus', 'ascii'))
+  const draftBytes = Buffer.from(appendCrc(Buffer.from('list\r\n'), 'modbus', 'ascii'))
   await until(
     () => received().length >= draftStart + draftBytes.length,
     '按 Enter 一次发送整条指令'
   )
   assert.deepEqual(received().subarray(draftStart), draftBytes)
-  const draftTx = 'T: ' + draftBytes.toString().replace('\r\n', '\\r\\n')
+  const promptText =
+    String(await run('document.querySelector("[aria-label=终端端口]").value')) + '>'
+  const draftTx = promptText + 'list'
   await until(
     async () => (await transcriptRows()).includes(draftTx),
     '无回显也显示成功发送的整条指令'
@@ -205,11 +208,23 @@ export async function checkSerialTerminal(
     () => run('document.querySelector("[aria-label=终端命令]").value === ""'),
     '成功发送后出现空草稿'
   )
-  send('OK')
+  send('Unknown com')
+  await until(async () => (await transcriptRows()).includes('Unknown com'), '分段回复立即可见')
+  send('mand: list\r')
+  send('\nType HELP for available commands.')
   await until(async () => {
     const rows = await transcriptRows()
-    return rows[rows.indexOf(draftTx) + 1] === 'R: OK'
-  }, '回复另起一行并标记 R')
+    const index = rows.indexOf(draftTx)
+    return (
+      index >= 0 &&
+      rows[index + 1] === 'Unknown command: list' &&
+      rows[index + 2] === 'Type HELP for available commands.'
+    )
+  }, '保留输入原文、分包回复和设备换行')
+  writeFileSync(
+    join(process.cwd(), '.tmp/ui-smoke/serial-terminal-command.png'),
+    (await window.capturePage()).toPNG()
+  )
   setEcho(true)
   assert.equal(await run('document.querySelector(".serial-terminal-settings").open'), false)
   assert.equal(
@@ -240,8 +255,8 @@ export async function checkSerialTerminal(
     const prompt = document.querySelector('.terminal-command-prompt span');
     const line = parseFloat(getComputedStyle(prompt).lineHeight);
     const rows = Array.from(document.querySelectorAll('.xterm-accessibility-tree [role=listitem]'));
-    const reply = rows.findIndex(el => el.textContent.replaceAll('\\u00a0',' ').trimEnd() === 'R: OK');
-    return reply >= 0 && prompt.textContent === '>' && input.left >= prompt.getBoundingClientRect().right &&
+    const reply = rows.findIndex(el => el.textContent.replaceAll('\\u00a0',' ').trimEnd() === 'Type HELP for available commands.');
+    return reply >= 0 && prompt.textContent === ${JSON.stringify(promptText)} && Math.abs(input.left - prompt.getBoundingClientRect().right) < 1 &&
       input.right <= grid.right + 1 && Math.abs(input.top - grid.top - (reply + 1) * line) < 2;
   })()`),
     '输入提示位于回复的下一行'
@@ -249,16 +264,27 @@ export async function checkSerialTerminal(
   const terminalSendStart = received().length
   // 模拟编辑时收到设备回复，再验证历史导航可完整恢复未发送的草稿。
   await window.webContents.insertText('!draft')
-  send('ASYNC')
-  await until(async () => (await transcriptRows()).includes('R: ASYNC'), '编辑时收到设备回复')
+  send('\nASYNC')
+  await until(async () => (await transcriptRows()).includes('ASYNC'), '编辑时收到设备回复')
   const currentDraft = () => run('document.querySelector("[aria-label=终端命令]").value')
   assert.equal(await currentDraft(), '!draft')
+  send('\n' + 'output\n'.repeat(120) + 'end')
+  await until(async () => (await transcriptRows()).includes('end'), '设备输出滚动到屏幕底部')
+  await until(
+    () =>
+      run(`(() => {
+    const box = document.querySelector('.serial-terminal-surface').getBoundingClientRect();
+    const editor = document.querySelector('[aria-label=终端命令]').getBoundingClientRect();
+    return editor.height > 0 && editor.bottom <= box.bottom + 1 && editor.top > box.top;
+  })()`),
+    '末行仍可编辑'
+  )
   key('Up')
-  await until(async () => (await currentDraft()) === 'draftx', '上一条已发送命令')
+  await until(async () => (await currentDraft()) === 'list', '上一条已发送命令')
   key('Down')
   await until(async () => (await currentDraft()) === '!draft', '恢复未发送的草稿')
   key('l', ['control'])
-  await until(async () => !(await transcriptRows()).includes('R: ASYNC'), '命令行清屏')
+  await until(async () => !(await transcriptRows()).includes('ASYNC'), '命令行清屏')
   assert.equal(await currentDraft(), '!draft')
   key('c', ['control'])
   await until(async () => (await currentDraft()) === '', '取消当前草稿')
@@ -276,9 +302,12 @@ export async function checkSerialTerminal(
   assert.deepEqual(received().subarray(terminalSendStart), Buffer.from(logBytes))
   await until(async () => {
     const rows = await transcriptRows()
-    const tx = rows.lastIndexOf('T: ubuntu\\r\\nC7A8')
-    return tx >= 0 && rows[tx + 1] === 'R: ubuntu\\r\\nC7A8'
-  }, '快速设备回显按 T、R 顺序显示')
+    const tx = rows.lastIndexOf(promptText + 'ubuntu')
+    return tx >= 0 && rows[tx + 1] === 'ubuntu' && rows[tx + 2] === 'C7A8'
+  }, '快速设备回显按命令和多行回复顺序显示')
+  await run(
+    "Array.from(document.querySelectorAll('.serial-terminal-settings label')).find(el => el.textContent.includes('显示收发标记')).querySelector('input').click()"
+  )
   await run('document.querySelector("[aria-label=终端命令格式]").click()')
   await run(
     `(() => { const ending = document.querySelector('[aria-label="终端命令追加"]'); ending.value = ''; ending.dispatchEvent(new Event('change', {bubbles:true})); })()`
@@ -312,6 +341,14 @@ export async function checkSerialTerminal(
     () => run('document.activeElement?.getAttribute("aria-label") === "终端命令"'),
     '返回草稿'
   )
+  // 空回车且没有追加字节时，只换一个提示符；后续测试继续使用原来的 CRC。
+  await run('document.querySelector(\'[aria-label="终端命令 CRC"]\').click()')
+  const beforeBlank = received().length
+  await run("document.querySelector('[aria-label=终端命令]').focus()")
+  key('Return')
+  await until(async () => (await transcriptRows()).includes('>'), '空回车换行')
+  assert.equal(received().length, beforeBlank)
+  await run('document.querySelector(\'[aria-label="终端命令 CRC"]\').click()')
   await run(`(() => { const mode = document.querySelector('[aria-label="终端输入方式"]');
     mode.value = 'direct'; mode.dispatchEvent(new Event('change', {bubbles:true})); })()`)
   await until(

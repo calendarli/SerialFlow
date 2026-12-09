@@ -8,7 +8,14 @@ import { trackTerminalCommand, type RawPrompt } from './terminal-completion'
 
 export type TerminalTraffic =
   | { direction: 'rx'; path: string; chunks: Uint8Array[] }
-  | { direction: 'tx'; path: string; bytes: Uint8Array; hex: boolean; written: Promise<unknown> }
+  | {
+      direction: 'tx'
+      path: string
+      command: string
+      bytes: Uint8Array
+      hex: boolean
+      written: Promise<unknown>
+    }
 
 export type TerminalTransport = {
   subscribeTraffic: (listener: (event: TerminalTraffic) => void) => () => void
@@ -31,6 +38,7 @@ type TerminalController = {
   rawPrompt: RawPrompt | null
   host: RefObject<HTMLDivElement | null>
   commandInput: RefObject<HTMLTextAreaElement | null>
+  submitBlankLine: () => void
   notice: string
   copySelection: () => Promise<void>
   pasteClipboard: () => Promise<void>
@@ -39,11 +47,47 @@ type TerminalController = {
   selectAll: () => void
 }
 
+/** 设备尚未换行时，下一条本地提示符占用独立的一行。 */
+function outputOnCursorLine(term: Terminal): boolean {
+  const buffer = term.buffer.active
+  return (
+    buffer.cursorX > 0 ||
+    Boolean(buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true))
+  )
+}
+
+/** 记录视图保留控制字节的可见表示。 */
+function visibleControls(text: string): string {
+  return text.replace(/\p{Cc}/gu, (ch) => {
+    if (ch === '\r') return '\\r'
+    if (ch === '\n') return '\\n'
+    if (ch === '\t') return '\\t'
+    return '\\x' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
+  })
+}
+
+/** 在命令记录中保留用户编辑的行和制表符，防止控制字符改写已提交的命令。 */
+function submittedLine(
+  event: Extract<TerminalTraffic, { direction: 'tx' }>,
+  labels: boolean
+): string {
+  if (labels)
+    return (
+      'T: ' +
+      (event.hex ? bytesToHex(event.bytes) : visibleControls(new TextDecoder().decode(event.bytes)))
+    )
+  const command = event.command
+    .replace(/\r\n?|\n/g, '\r\n')
+    .replace(/\p{Cc}/gu, (ch) => ('\r\n\t'.includes(ch) ? ch : visibleControls(ch)))
+  return event.path + '>' + command
+}
+
 /** 适配 xterm 的显示与输入生命周期，通过注入接口复用已有串口通讯。 */
 export function useSerialTerminal(props: Options): TerminalController {
   const { settings, connected, subscribeTraffic, subscribeStatus } = props
   const host = useRef<HTMLDivElement>(null)
   const commandInput = useRef<HTMLTextAreaElement>(null)
+  const blankLine = useRef<(() => void) | null>(null)
   const terminal = useRef<Terminal | null>(null)
   const fit = useRef<FitAddon | null>(null)
   const latest = useRef(props)
@@ -218,33 +262,42 @@ export function useSerialTerminal(props: Options): TerminalController {
         void copySelection()
     })
     let transcript = Promise.resolve()
-    /** 按收发顺序写入记录，快速应答也排在成功发送的指令之后。 */
-    const record = (prefix: string, content: string | Promise<string | null>): void => {
+    let lastCompleteLine = -1
+    /** 命令提交和异步应答共用队列；串口读到的半行可由后续数据继续写完。 */
+    const record = (content: string | Promise<string | null>, line: boolean): void => {
       const version = transcriptVersion.current
       transcript = transcript.then(async () => {
         const text = await content
         if (text === null || disposed || version !== transcriptVersion.current) return
-        // 控制字节按可见形式显示，避免设备回车或转义序列覆盖前面的记录。
-        const visible = text.replace(/\p{Cc}/gu, (ch) => {
-          if (ch === '\r') return '\\r'
-          if (ch === '\n') return '\\n'
-          if (ch === '\t') return '\\t'
-          return '\\x' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')
-        })
-        term.writeln(prefix + ': ' + visible)
+        if (!line) {
+          term.write(text)
+          lastCompleteLine = -1
+          return
+        }
+        // 只有流式输出可能留下半行；连续的完整记录可由 xterm 合并绘制。
+        if (lastCompleteLine !== version) {
+          await new Promise<void>((done) => term.write('', done))
+          if (disposed || version !== transcriptVersion.current) return
+          if (outputOnCursorLine(term)) term.write('\r\n')
+        }
+        term.writeln(text)
+        lastCompleteLine = version
       })
     }
+    blankLine.current = () =>
+      record(latest.current.settings.trafficLabels ? '>' : props.port + '>', true)
     const offData = subscribeTraffic((event) => {
       const current = latest.current
       if (event.path !== current.port || !current.connected) return
+      const labels = current.settings.trafficLabels
       if (event.direction === 'tx') {
         if (current.compose) {
           record(
-            'T',
             event.written.then(
-              () => (event.hex ? bytesToHex(event.bytes) : new TextDecoder().decode(event.bytes)),
+              () => submittedLine(event, labels),
               () => null
-            )
+            ),
+            true
           )
         }
         return
@@ -252,7 +305,7 @@ export function useSerialTerminal(props: Options): TerminalController {
       for (const chunk of event.chunks) {
         const text = decoder.current.decode(event.path, chunk, current.display.encoding)
         if (!text) continue
-        if (current.compose) record('R', text)
+        if (current.compose) record(labels ? 'R: ' + visibleControls(text) : text, labels)
         else term.write(text)
       }
     })
@@ -271,6 +324,7 @@ export function useSerialTerminal(props: Options): TerminalController {
     resize()
     return () => {
       disposed = true
+      blankLine.current = null
       generation.current += 1
       offData()
       offStatus()
@@ -310,7 +364,7 @@ export function useSerialTerminal(props: Options): TerminalController {
       fontSize: settings.fontSize,
       fontFamily: `"${props.display.rx.font}", monospace`,
       theme: {
-        background: dark ? '#1e1e1e' : '#ffffff',
+        background: dark ? (props.compose ? '#0c0c0c' : '#1e1e1e') : '#ffffff',
         foreground: dark ? '#d8d8d8' : '#344258',
         cursor: dark ? '#d8d8d8' : '#344258',
         cursorAccent: dark ? '#1e1e1e' : '#ffffff',
@@ -332,7 +386,8 @@ export function useSerialTerminal(props: Options): TerminalController {
         brightWhite: '#ffffff',
         selectionBackground: dark ? '#515c70' : '#608bdf66'
       },
-      disableStdin: !inputEnabled
+      disableStdin: !inputEnabled,
+      convertEol: props.compose
     }
     // disableStdin 只阻止发送；同时禁用输入焦点，避免断开后点击或清屏又显示光标。
     if (term.textarea) term.textarea.disabled = !inputEnabled
@@ -345,6 +400,7 @@ export function useSerialTerminal(props: Options): TerminalController {
     props.active,
     connected,
     props.editing,
+    props.compose,
     props.display,
     props.port,
     settings.theme,
@@ -367,17 +423,14 @@ export function useSerialTerminal(props: Options): TerminalController {
     /** 按当前字符网格定位草稿，让异步设备输出和窗口缩放带动输入位置。 */
     const position = (): void => {
       const buffer = term.buffer.active
-      const cellWidth = screen.clientWidth / term.cols
       const cellHeight = screen.clientHeight / term.rows
-      const row = buffer.baseY + buffer.cursorY - buffer.viewportY
-      prompt.hidden = row < 0 || row >= term.rows
-      // 行末空间不足时从下一行开始，最底行保留一个可编辑位置。
-      const wrap = term.cols - buffer.cursorX < 2
-      const x = wrap ? 0 : buffer.cursorX * cellWidth
-      const y = Math.min(row + Number(wrap), term.rows - 1) * cellHeight
-      prompt.style.left = `${x}px`
+      const row =
+        buffer.baseY + buffer.cursorY - buffer.viewportY + Number(outputOnCursorLine(term))
+      prompt.hidden = row < 0 || row > term.rows
+      const y = row * cellHeight
+      prompt.style.left = '0'
       prompt.style.top = `${y}px`
-      prompt.style.width = `${screen.clientWidth - x}px`
+      prompt.style.width = `${screen.clientWidth}px`
       prompt.style.maxHeight = `${Math.max(cellHeight, screen.clientHeight - y)}px`
       prompt.style.lineHeight = `${cellHeight}px`
       prompt.style.fontSize = `${term.options.fontSize}px`
@@ -408,6 +461,7 @@ export function useSerialTerminal(props: Options): TerminalController {
   return {
     host,
     commandInput,
+    submitBlankLine: () => blankLine.current?.(),
     focusCommand,
     rawPrompt,
     notice,

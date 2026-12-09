@@ -42,6 +42,7 @@ export function SerialTerminal(props: Props): React.JSX.Element {
   const {
     host,
     commandInput,
+    submitBlankLine,
     focusCommand,
     rawPrompt,
     notice,
@@ -104,7 +105,10 @@ export function SerialTerminal(props: Props): React.JSX.Element {
         onPaste={pasteClipboard}
         onClear={clearScreen}
       />
-      <div className="serial-terminal-surface">
+      <div
+        className={`serial-terminal-surface${compose ? ' command-mode' : ''}`}
+        style={{ fontSize: settings.fontSize }}
+      >
         <div
           className="serial-terminal-host"
           ref={host}
@@ -124,6 +128,8 @@ export function SerialTerminal(props: Props): React.JSX.Element {
           <SerialTerminalCommandInput
             key={JSON.stringify([props.port, props.command.hex])}
             {...props.command}
+            prompt={settings.trafficLabels ? '>' : props.port + '>'}
+            onBlankLine={submitBlankLine}
             inputRef={commandInput}
             onClearScreen={clearScreen}
           />

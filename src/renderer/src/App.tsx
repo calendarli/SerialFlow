@@ -867,6 +867,7 @@ function App(): React.JSX.Element {
         terminalListener.current?.({
           direction: 'tx',
           path: targetPort,
+          command: typeof source === 'string' ? source : bytesToHex(source),
           bytes,
           hex: effectiveHex,
           written
