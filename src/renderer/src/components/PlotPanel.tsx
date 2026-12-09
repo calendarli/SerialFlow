@@ -86,6 +86,7 @@ const defaultPlotColors: PlotColors = {
 }
 const plotColorsKey = 'serialflow.plotColors'
 const plotHeightKey = 'serialflow.plotPanelHeight'
+const plotCollapsedKey = 'serialflow.plotCollapsed'
 const xWindowKey = 'serialflow.plotXWindowPoints'
 const disabledChannelsKey = 'serialflow.plotDisabledChannels'
 const pidSettingsKey = 'serialflow.plotPidSettings'
@@ -233,8 +234,7 @@ export function PlotPanel({
 }: Props): React.JSX.Element {
   const [paused, setPaused] = useState(false)
   const [frozenSamples, setFrozenSamples] = useState<PlotBuffer<Sample> | null>(null)
-  // Always show the empty grid on startup, including profiles saved by older versions.
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(plotCollapsedKey) === 'true')
   const [requestedHeight, setHeight] = useState(loadPlotHeight)
   const [availableHeight, setAvailableHeight] = useState(700)
   const [plotColors, setPlotColors] = useState(loadPlotColors)
@@ -2321,6 +2321,7 @@ export function PlotPanel({
             onClick={() => {
               const next = !collapsed
               if (next) setOpenPanel(null)
+              localStorage.setItem(plotCollapsedKey, String(next))
               setCollapsed(next)
             }}
           >

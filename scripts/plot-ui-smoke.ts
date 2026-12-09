@@ -86,15 +86,25 @@ app.whenReady().then(async () => {
       'manual collapse still works during the session'
     )
     await run(`localStorage.setItem('serialflow.serialConfigs', JSON.stringify([{id:1,name:'QA',path:'COM991',baudRate:115200,dataBits:8,stopBits:1,parity:'none',plotEnabled:true,framing:{mode:'raw'}}]));
-      localStorage.setItem('serialflow.plotPointLimit','100000'); localStorage.setItem('serialflow.plotXWindowPoints','100000'); localStorage.setItem('serialflow.plotCollapsed','true'); localStorage.setItem('serialflow.interactionCacheEntries','10')`)
-    const reloaded = new Promise<void>((resolve) =>
-      window.webContents.once('did-finish-load', () => resolve())
+      localStorage.setItem('serialflow.plotPointLimit','100000'); localStorage.setItem('serialflow.plotXWindowPoints','100000'); localStorage.setItem('serialflow.interactionCacheEntries','10')`)
+    /** 重载主窗口，让曲线面板从保存的配置恢复。 */
+    const reloadWindow = async () => {
+      const reloaded = new Promise<void>((resolve) =>
+        window.webContents.once('did-finish-load', () => resolve())
+      )
+      window.webContents.reload()
+      await reloaded
+    }
+    await reloadWindow()
+    await until(
+      () => run('Boolean(document.querySelector(".plot-panel.collapsed"))'),
+      'reload restores the collapsed plot'
     )
-    window.webContents.reload()
-    await reloaded
+    await run(`document.querySelector('.plot-collapse-button').click()`)
+    await reloadWindow()
     await until(
       () => run('Boolean(document.querySelector(".plot-panel:not(.collapsed)"))'),
-      'startup expands the plot even with a saved collapsed preference'
+      'reload restores the expanded plot'
     )
     await new Promise((resolve) => setTimeout(resolve, 100))
     await run(
