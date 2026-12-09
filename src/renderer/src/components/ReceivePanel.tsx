@@ -124,6 +124,8 @@ export function ReceivePanel(props: Props): React.JSX.Element {
     getScrollElement,
     getItemKey,
     estimateSize,
+    // 将日志行测量安排在下一帧，避免同一轮尺寸通知里反复调整滚动布局。
+    useAnimationFrameWithResizeObserver: true,
     overscan: 14
   })
   const lastEntryId = visibleEntries[visibleEntries.length - 1]?.id
